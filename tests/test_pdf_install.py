@@ -16,7 +16,7 @@ class PdfInstall(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory(prefix='BBB test ')
         self.addCleanup(tmp.cleanup)
-        self.root = Path(tmp.name)
+        self.root = Path(tmp.name).resolve()  # Canonicalize Windows Temp aliases before .venv guard.
         self.source = self.root / startup.PDF_WHEEL
         self.payload = b'checksum fixture'
         self.digest = hashlib.sha256(self.payload).hexdigest()

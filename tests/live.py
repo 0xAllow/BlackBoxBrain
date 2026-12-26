@@ -14,7 +14,7 @@ from backend.config import Config
 
 
 def browser(origin,pdf):
-    from playwright.sync_api import sync_playwright
+    from playwright.sync_api import sync_playwright, expect
     with sync_playwright() as pw:
         browser=pw.chromium.launch()
         page=browser.new_page()
@@ -33,12 +33,12 @@ def browser(origin,pdf):
         page.set_input_files('#pdf-files',dict(name='paper.pdf',mimeType='application/pdf',buffer=pdf))
         page.click('[data-module-action=extract]')
         page.locator('#module-note').get_by_text('Local PDF check').first.wait_for()
-        page.wait_for_function("document.querySelector('.document-preview img')?.naturalWidth > 0")
+        expect(page.locator('.document-preview img')).to_have_js_property('complete', True)
         with page.expect_response('**/api/pdfs/save') as saved:
             page.click('[data-module-action=save-pdf]')
         if not saved.value.ok:raise RuntimeError('PDF save failed')
         page.click('[data-module-action=save]')
-        page.wait_for_function("document.querySelector('#module-toast').textContent.includes('Saved to encrypted workspace')")
+        expect(page.locator('#module-toast')).to_contain_text('Saved to encrypted workspace')
         page.click('[data-ui=lock]')
         page.wait_for_selector('#login-message:not(:empty)')
         page.fill('#login-password',password)
