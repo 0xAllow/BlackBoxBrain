@@ -1,0 +1,5 @@
+/* Additive runtime controls; approved assistant layout and theme styles are retained. */
+#ai-model-select { max-width: 100%; width: 100%; min-width: 0; border: 0; padding: 0 16px 0 0; background-color: transparent; color: var(--text); font: inherit; font-weight: 550; font-size: 11px; }
+#ai-model-select option { background: var(--panel2); color: var(--text); }
+.ai-model-label > label { min-width: 0; max-width: 100%; }
+.ai-message-text { white-space: pre-wrap; overflow-wrap: anywhere; }

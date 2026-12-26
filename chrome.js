@@ -1,0 +1,37 @@
+/* Application chrome. Authentication and password changes are owned by the backend runtime. */
+(() => {
+  Object.assign(paths,{settings:'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8 M9 3h6l1 3 3 1 2 5-2 5-3 1-1 3H9l-1-3-3-1-2-5 2-5 3-1z',lock:'M5 10h14v11H5z M8 10V6a4 4 0 0 1 8 0v4 M12 14v3',eye:'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12 M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6'});
+  let returnFocus=null;
+  const app=document.querySelector('#app');
+  document.querySelector('.ribbon-group.bottom').insertAdjacentHTML('beforeend',`<button class="ribbon-btn" data-ui="settings" title="Settings" aria-label="Settings">${icon('settings')}</button><button class="ribbon-btn" data-ui="lock" title="Lock application" aria-label="Lock application">${icon('lock')}</button>`);
+  document.body.insertAdjacentHTML('beforeend',`
+    <section id="login-preview" class="login-preview" aria-labelledby="login-title">
+      <button class="login-theme icon-btn" data-action="theme" title="Switch theme" aria-label="Switch theme">${icon('moon')}</button>
+      <form class="login-card" id="login-form"><div class="login-brand">✦ <strong>BlackBoxBrain</strong></div><div class="ui-eyebrow">YOUR PRIVATE WORKSPACE</div><h1 id="login-title">Welcome back.</h1><p>Your knowledge. Your intelligence. Your memory.</p><div class="demo-disclosure">Backend authentication is required. There is no default password.</div>
+      <label for="login-password">Password</label><div class="password-input"><input id="login-password" type="password" autocomplete="off" placeholder="Password" required><button type="button" data-reveal="login-password" aria-label="Show password" aria-pressed="false">${icon('eye')}</button></div><label id="vault-pair-option" class="vault-pair-option" hidden><input id="vault-pair-consent" type="checkbox"> Trust this existing vault on this installation</label><p class="ui-message" id="login-message" role="alert"></p><button class="module-button primary" type="submit">Unlock</button><p class="login-note">Start BlackBoxBrain to open the encrypted workspace.</p><footer>Created by 0xAllow</footer></form>
+    </section>
+    <dialog id="settings-dialog" class="settings-dialog" aria-labelledby="settings-title"><header><h2 id="settings-title">Settings</h2><button class="icon-btn" data-ui="close-settings" aria-label="Close settings">${icon('close')}</button></header><div class="settings-layout"><nav aria-label="Settings categories"><button data-settings-tab="appearance" aria-current="page">${icon('sun')}Appearance</button><button data-settings-tab="security" aria-current="false">${icon('lock')}Security</button></nav><div class="settings-body"><section id="appearance-panel"><div class="ui-eyebrow">MAKE IT YOURS</div><h3>Appearance</h3><p>A focused workspace, in your preferred light.</p><div class="theme-options" role="group" aria-label="Color theme"><button data-theme-choice="dark"><span class="theme-swatch dark-swatch"></span>Dark</button><button data-theme-choice="light"><span class="theme-swatch light-swatch"></span>Light</button></div><p class="ui-subtle">Your theme preference is remembered in this browser.</p></section><section id="security-panel" hidden><div class="ui-eyebrow">WORKSPACE ACCESS</div><h3>Security</h3><div class="demo-disclosure">Only the running local backend can verify or change your workspace password.</div><h4>Change Password</h4><form id="change-password-form">${[['current-password','Current password'],['new-password','New password'],['confirm-password','Confirm new password']].map(([id,label])=>`<label for="${id}">${label}</label><div class="password-input"><input id="${id}" type="password" autocomplete="off" required ${id==='new-password'?'minlength="12"':''}><button type="button" data-reveal="${id}" aria-label="Show ${label.toLowerCase()}" aria-pressed="false">${icon('eye')}</button></div>`).join('')}<p class="ui-subtle">Use at least 12 characters.</p><p class="ui-message" id="password-message" role="status"></p><button class="module-button primary" type="submit">Change Password</button></form><div class="security-lock"><div><strong>Lock application</strong><p>Return to the workspace login screen.</p></div><button class="module-button secondary" data-ui="lock">${icon('lock')}Lock</button></div></section></div></div></dialog>`);
+  const login=document.querySelector('#login-preview'),dialog=document.querySelector('#settings-dialog');
+  function syncTheme(){document.querySelectorAll('[data-theme-choice]').forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.themeChoice===document.documentElement.dataset.theme)));}
+  function lock(){dialog.close();document.querySelector('#change-password-form').reset();document.querySelector('#password-message').textContent='';app.inert=true;app.setAttribute('aria-hidden','true');login.hidden=false;document.querySelector('#login-password').value='';document.querySelector('#login-password').type='password';document.querySelector('#login-message').textContent='';document.querySelector('#login-password').focus();}
+  function settingsTab(tab){for(const name of ['appearance','security'])document.querySelector('#'+name+'-panel').hidden=name!==tab;document.querySelectorAll('[data-settings-tab]').forEach(button=>button.setAttribute('aria-current',button.dataset.settingsTab===tab?'page':'false'));}
+  document.addEventListener('click',event=>{
+    const reveal=event.target.closest('[data-reveal]');if(reveal){const input=document.getElementById(reveal.dataset.reveal);input.type=input.type==='password'?'text':'password';reveal.setAttribute('aria-pressed',String(input.type==='text'));reveal.setAttribute('aria-label',(input.type==='text'?'Hide ':'Show ')+'password');return;}
+    const theme=event.target.closest('[data-theme-choice]');if(theme){if(document.documentElement.dataset.theme!==theme.dataset.themeChoice)toggleTheme();syncTheme();return;}
+    const tab=event.target.closest('[data-settings-tab]');if(tab){settingsTab(tab.dataset.settingsTab);return;}
+    switch(event.target.closest('[data-ui]')?.dataset.ui){case 'settings':returnFocus=document.activeElement;settingsTab('appearance');syncTheme();dialog.showModal();break;case 'close-settings':dialog.close();break;case 'lock':lock();break;}
+  });
+  // The backend runtime intercepts these in capture phase when it is available.
+  document.querySelector('#login-form').addEventListener('submit',event=>{
+    event.preventDefault();document.querySelector('#login-password').value='';
+    document.querySelector('#login-message').textContent='The live backend connection is required. Start BlackBoxBrain and reload.';
+  });
+  document.querySelector('#change-password-form').addEventListener('submit',event=>{
+    event.preventDefault();event.target.reset();
+    document.querySelector('#password-message').textContent='The live backend connection is required.';
+  });
+  dialog.addEventListener('close',()=>{document.querySelector('#change-password-form').reset();document.querySelector('#password-message').textContent='';document.querySelectorAll('#settings-dialog [data-reveal]').forEach(button=>{document.getElementById(button.dataset.reveal).type='password';button.setAttribute('aria-pressed','false');});returnFocus?.focus();});
+  // The original document handlers must not act on the map while a modal/login is open.
+  for(const type of ['keydown','pointerdown','pointermove','pointerup','wheel','contextmenu'])document.addEventListener(type,event=>{if(!login.hidden||dialog.open)event.stopImmediatePropagation();},{capture:true});
+  lock();
+})();

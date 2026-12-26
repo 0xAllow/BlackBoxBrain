@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en" data-backend="required">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#1e1e1e">
+  <title>BlackBoxBrain - Your knowledge workspace</title>
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="modules.css">
+  <link rel="stylesheet" href="chrome.css">
+  <meta name="description" content="A focused knowledge workspace with Idea Map, notes, and document capture.">
+  <link rel="stylesheet" href="enhancements.css">
+  <link rel="stylesheet" href="notes-extra.css">
+  <link rel="stylesheet" href="ai-assistant.css">
+<link rel="stylesheet" href="assistant-runtime.css">
+</head>
+<body>
+  <div id="app" class="app" inert aria-hidden="true">
+    <header class="topbar">
+      <button class="icon-btn mobile-menu" data-action="mobile-menu" aria-label="Open navigation"><span data-icon="menu"></span></button>
+      <div class="brand"><span class="brand-symbol">✦</span><strong>BlackBoxBrain</strong><span class="brand-subtitle">Your Knowledge. Your Intelligence. Your Memory.</span></div>
+      <span class="demo-tag" title="Encrypted local workspace">LOCAL</span>
+      <div class="top-actions"><button class="icon-btn" data-action="command" title="Command Palette · Ctrl/⌘ K" aria-label="Command Palette"><span data-icon="command"></span></button><button class="icon-btn" data-action="theme" title="Switch theme" aria-label="Switch theme"><span data-icon="sun"></span></button><button class="icon-btn" data-action="toggle-right" title="Right panel" aria-label="Right panel"><span data-icon="panel"></span></button></div>
+    </header>
+    <div class="workspace">
+      <nav class="ribbon" aria-label="Tools"><div class="ribbon-scroll"><div class="ribbon-group"><button class="ribbon-btn active" data-view="files" title="Files" aria-label="Files"><span data-icon="files"></span></button><button class="ribbon-btn" data-view="search" title="Search" aria-label="Search"><span data-icon="search"></span></button><button class="ribbon-btn" data-view="bookmarks" title="Favorites" aria-label="Favorites"><span data-icon="star"></span></button><button class="ribbon-btn" data-action="open-canvas" title="Open Idea Map" aria-label="Open Idea Map"><span data-icon="shapes"></span></button></div><div class="ribbon-group bottom"><button class="ribbon-btn" data-action="theme" title="Light/Dark theme" aria-label="Light/Dark theme"><span data-icon="moon"></span></button><button class="ribbon-btn" data-action="help" title="Help" aria-label="Help"><span data-icon="help"></span></button></div></div><div class="ribbon-trash-slot"><button type="button" class="ribbon-btn" id="workspace-trash-open" hidden aria-haspopup="dialog" title="Trash: restore or permanently delete items"><span data-icon="trash" aria-hidden="true"></span><span>Trash</span></button></div></nav>
+      <aside class="sidebar" id="sidebar"><div class="sidebar-head"><div><small>WORKSPACE</small><h2>Second Brain <span class="caret">⌄</span></h2></div><button class="icon-btn sidebar-close" data-action="mobile-menu" aria-label="Close navigation"><span data-icon="close"></span></button></div><div class="sidebar-view" id="sidebar-view"></div><div class="sidebar-footer"><span class="online-dot"></span> Encrypted workspace</div></aside>
+      <div class="splitter left-splitter" data-split="left" role="separator" aria-label="Resize navigation" aria-orientation="vertical" tabindex="0"></div>
+      <main class="main"><div class="tabs-bar"><button class="icon-btn nav-btn" data-action="back" title="Back" aria-label="Back"><span data-icon="back"></span></button><button class="icon-btn nav-btn" data-action="forward" title="Forward" aria-label="Forward"><span data-icon="forward"></span></button><div class="tabs" id="tabs" role="tablist"></div><button class="icon-btn add-tab" data-action="new-note" title="New note" aria-label="New note"><span data-icon="plus"></span></button></div><section id="content" class="content"></section></main>
+      <div class="splitter right-splitter" data-split="right" role="separator" aria-label="Resize the right panel" aria-orientation="vertical" tabindex="0"></div>
+      <aside class="right-panel" id="right-panel"><div class="right-head"><span data-icon="layers"></span><strong id="right-title">Context</strong><button class="icon-btn" data-action="toggle-right" title="Close panel" aria-label="Close panel"><span data-icon="close"></span></button></div><div id="right-content"></div></aside>
+    </div>
+    <div class="workspace-status"><span id="status-left">BlackBoxBrain · Local workspace</span><span id="status-right">Locked</span></div>
+    <footer class="statusbar">Created by 0xAllow</footer>
+    <div id="module-toast" class="module-toast" role="status" aria-live="polite" hidden></div>
+    <div class="mobile-scrim" data-action="mobile-menu"></div>
+    <div id="menu" class="context-menu hidden" role="menu"></div>
+    <div id="palette" class="palette-wrap hidden" role="dialog" aria-modal="true" aria-label="Command Palette"><div class="palette-scrim" data-action="close-palette"></div><div class="palette"><div class="palette-input"><span data-icon="search"></span><input id="palette-query" placeholder="Search commands or notes..." autocomplete="off" aria-label="Search commands or notes"><kbd>ESC</kbd></div><div id="palette-list" class="palette-list"></div><div class="palette-foot">↑ ↓ navigate <span>↵ select</span> <span>Esc close</span></div></div></div>
+    <input id="image-input" type="file" accept="image/*" hidden>
+  </div>
+  <script src="localization.js" defer></script>
+  <script src="search.js" defer></script>
+  <script src="app.js" defer></script>
+  <script src="backend-client.js" defer></script>
+  <script src="modules.js" defer></script>
+  <script src="chrome.js" defer></script>
+  <script src="backend-runtime.js" defer></script>
+  <script src="password-recovery.js" defer></script>
+  <script src="editor-tools.js" defer></script>
+  <script src="workspace-tools.js" defer></script>
+  <script src="ai-settings.js" defer></script>
+  <script src="map-tools.js" defer></script>
+  <script src="note-colors.js" defer></script>
+  <script src="usage-ui.js" defer></script>
+  <script src="note-layout.js" defer></script>
+  <script src="note-export.js" defer></script>
+  <script src="code-blocks.js" defer></script>
+  <script src="note-images.js" defer></script>
+  <script src="explorer-tools.js" defer></script>
+  <script src="note-attachments.js" defer></script>
+  <script src="notes-toolbar.js" defer></script>
+  <script src="backup-ui.js" defer></script>
+  <script src="ai-assistant.js" defer></script>
+  <script src="map-trash.js" defer></script>
+  <script src="workspace-trash.js" defer></script>
+  <script src="map-card-search.js" defer></script>
+  <script src="map-note-links.js" defer></script>
+  <script src="map-versions.js" defer></script>
+  <script src="map-history.js" defer></script>
+  <script src="map-backlinks.js" defer></script>
+  <script src="map-creative.js" defer></script>
+  <script src="markdown-library.js" defer></script>
+  <script src="pdf-library.js" defer></script>
+</body>
+</html>

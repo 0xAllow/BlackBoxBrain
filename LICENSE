@@ -1,0 +1,51 @@
+BlackBoxBrain 1.0 License
+Copyright (c) 2026 the respective BlackBoxBrain copyright holders.
+All rights reserved except as stated below.
+
+1. Scope
+
+This license covers the original BlackBoxBrain code, documentation and
+artwork for which the copyright holders can grant these rights. The
+official repository is the BlackBoxBrain repository maintained on GitHub
+by the original project author. A fork or mirror is not an official
+distribution source.
+
+2. Download and local use
+
+You may download or clone an unmodified copy directly from the official
+GitHub repository or its official GitHub Releases. You may install and
+run that copy locally, free of charge. You may make the copies reasonably
+needed to install, run and back up your own installation. You may share
+a link to the official repository.
+
+You retain your rights in your own notes, documents, maps and other data.
+These restrictions do not limit your use of your own content.
+
+3. Restrictions
+
+Except as permitted in this license, you need prior written permission
+from the relevant copyright holders to copy, modify, adapt, create
+derivative works from, distribute, republish, sublicense, sell or host
+the covered materials, in whole or in part. This includes distributing
+an unchanged ZIP, mirroring the repository or publishing a modified build.
+
+4. GitHub, applicable law and third-party rights
+
+Nothing here limits rights granted under GitHub's Terms of Service,
+including viewing and forking a public repository through GitHub, or
+rights that cannot be restricted under applicable law.
+
+Third-party software and materials remain subject to their own licenses.
+This license does not grant a commercial license for PyMuPDF or restrict
+any rights granted under the GNU AGPL or another applicable third-party
+license.
+
+5. Warranty and liability
+
+The covered materials are provided as is, without warranties of any kind
+to the extent permitted by law. To the same extent, the copyright holders
+are not liable for loss or damage resulting from their use.
+
+For permission to modify or redistribute BlackBoxBrain, contact the
+project author through the GitHub profile associated with the official
+repository.

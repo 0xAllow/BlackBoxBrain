@@ -1,0 +1,40 @@
+// Run via tests/live.py. Use the actual browser transport against a temporary service.
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import vm from 'node:vm';
+const origin=process.argv[2];
+if(!/^http:\/\/127\.0\.0\.1:\d+$/.test(origin))throw Error('Local test service required');
+const request=globalThis.fetch;
+globalThis.fetch=(path,options)=>request(new URL(path,origin),options);
+globalThis.window=new EventTarget();
+const documentText=await (await fetch('/')).text();
+for(const [,file] of documentText.matchAll(/(?:href|src)="([\w.-]+\.(?:js|css))"/g)){
+  const response=await fetch('/'+file);
+  assert.equal(response.status,200,file);
+  if(file.endsWith('.js'))new vm.Script(await response.text(),{filename:file});
+}
+await import('../backend-client.js');
+const api=window.BBBBackend;
+assert.equal((await api.request('/api/auth/status')).initialized,false);
+const pass=crypto.randomUUID();
+const setup=await api.login(pass,true,true);
+assert(setup.recovery_code);
+const data={notes:[],folders:['Notes'],ideaMap:{nodes:[],edges:[],zoom:1,panX:0,panY:0}};
+await api.request('/api/workspace',{method:'PUT',data:{revision:0,data}});
+const file=new File([readFileSync(0)],'Résumé 2026.pdf',{type:'application/pdf'});
+api.selectFiles([file]);
+const result=await api.extract();
+assert(result.text.includes('Local PDF check'));
+assert.equal(Buffer.from(result.thumbnail,'base64').subarray(0,8).toString('hex'),'89504e470d0a1a0a');
+assert.equal(api.pendingPDFCount(),1);
+assert.deepEqual(await api.savePDFs(),{saved:1});
+const [match]=(await api.request('/api/pdfs?q=local')).matches;
+assert.equal(match.name,file.name);
+assert.deepEqual(await (await api.download('/api/pdfs/'+match.id+'/download')).arrayBuffer(),await file.arrayBuffer());
+const password=crypto.randomUUID();
+const blob=await api.download('/api/backup/export',{method:'POST',data:{password}});
+const payload={password,file:Buffer.from(await blob.arrayBuffer()).toString('base64')};
+assert.equal((await api.request('/api/backup/verify',{method:'POST',data:payload})).pdfs,1);
+await api.lock();
+await assert.rejects(api.request('/api/workspace'),e=>e.status===401);
+console.log('Live HTTP, UI assets, client login, PDF, backup and lock OK');

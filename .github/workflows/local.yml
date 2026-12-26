@@ -1,0 +1,52 @@
+name: Local desktop checks
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+        python: ['3.11', '3.12', '3.13']
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+          architecture: x64
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install with the Windows launcher
+        if: runner.os == 'Windows'
+        shell: cmd
+        env:
+          BBB_NO_PAUSE: '1'
+        run: |
+          call INSTALL_Windows.bat
+          if errorlevel 1 exit /b 1
+          call CHECK_Windows.bat
+          if errorlevel 1 exit /b 1
+      - name: Install with the Linux launcher
+        if: runner.os == 'Linux'
+        run: |
+          sh install.sh
+          sh check.sh
+      - name: Run isolated vault, backup and HTTP tests
+        shell: python
+        run: |
+          import os,subprocess
+          py='.venv/Scripts/python.exe' if os.name=='nt' else '.venv/bin/python'
+          import sys
+          subprocess.run([py,'-I','-c',f'import sys; assert sys.version_info[:2]=={sys.version_info[:2]}'],check=True)
+          def run(*cmd): subprocess.run([py,'-B','-m',*cmd],check=True)
+          run('unittest','discover','-s','tests','-v')
+          run('tests.live')
+          run('tests.desktop_live')
+          if '${{ matrix.python }}'=='3.13':
+              run('pip','install','playwright')
+              run('playwright','install','chromium')
+              run('tests.live','--browser')

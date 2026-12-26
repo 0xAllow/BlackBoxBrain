@@ -1,0 +1,51 @@
+# Local workspaces and exports
+/data/
+/recovery/
+/logs/
+/models/
+/dist/
+/node_modules/
+/.test-tmp/
+/.bbb-source-before-trash-*/
+/.bbb-source-before-password-recovery-*/
+/.bbb-source-before-md-export-*/
+/.setup.lock/
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+*.backup
+*.bbbbackup
+*.zip
+*.whl
+/wheelhouse/
+*.log
+
+# Local Python and startup state
+.venv*/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+.windows-environment
+.windows-instance*
+.blackboxbrain-instance*
+.blackboxbrain-deps*
+installation-versions.json
+installation-constraints.txt
+
+# Secrets and local configuration
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Editor and OS files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+/Windows-check-*.json

@@ -1,0 +1,329 @@
+"""Bounded, local folder interchange. Never interprets a path as a server filename."""
+import base64
+from binascii import Error as BinaryError
+import hashlib
+from html import escape
+import io
+import posixpath
+import re
+import secrets
+from urllib.parse import quote, unquote, urlsplit
+from zipfile import ZipFile, ZIP_DEFLATED
+from .errors import ServiceError
+from .note_exports import SafeHTML, export as export_note
+
+MAX_FILES = 500
+MAX_BYTES = 8 * 1024 * 1024
+MAX_TEXT = 256 * 1024
+ASSET_EXT = {'.png','.jpg','.jpeg','.gif','.webp','.bmp','.tif','.tiff','.pdf','.csv','.txt','.json',
+             '.mp3','.wav','.ogg','.mp4','.webm','.docx','.xlsx','.pptx','.odt','.ods','.zip'}
+BLOCKED_NAMES = re.compile(r'^(CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])$', re.I)
+ASCII_ID = re.compile(r'[a-z0-9]{24}')
+LINK = re.compile(r'!?\[\[([^\]\n]{1,500})\]\]|!?\[([^\]\n]{0,500})\]\(([^)\n]{1,500})\)')
+
+def fail(message, status=400):
+    raise ServiceError(message, status)
+
+def filename(path):
+    if not isinstance(path, str) or not path or len(path) > 230:
+        fail('Invalid Markdown library path.')
+    for part in path.split('/'):
+        if (not part or part.startswith('.') or part.endswith((' ', '.')) or
+            re.search(r'[\\:<>"|?*\x00-\x1f\x7f]', part) or BLOCKED_NAMES.fullmatch(part.split('.')[0])):
+            fail('The folder contains a path that cannot be used safely on Windows and Linux.')
+    return path
+
+def binary(text):
+    if not isinstance(text, str) or len(text) > MAX_BYTES * 4 // 3 + 4:
+        fail('Invalid attachment.')
+    try:
+        return base64.b64decode(text, validate=True)
+    except (ValueError, BinaryError):
+        fail('Invalid attachment encoding.')
+
+def digest(html):
+    return hashlib.sha256(html.encode('utf-8')).hexdigest()
+
+def validate_assets(assets):
+    total = 0
+    seen = set()
+    ids = set()
+    if not isinstance(assets, list) or len(assets) > MAX_FILES:
+        fail('Too many Markdown library attachments.')
+    for asset in assets:
+        if not isinstance(asset, dict) or set(asset) != {'id','path','data'}:
+            fail('Invalid Markdown library attachment.')
+        path = filename(asset['path'])
+        if (posixpath.splitext(path)[1].lower() not in ASSET_EXT or
+            path.casefold() in seen or not isinstance(asset['id'], str) or
+            not ASCII_ID.fullmatch(asset['id']) or asset['id'] in ids):
+            fail('Conflicting or unsupported Markdown library attachment.')
+        total += len(binary(asset['data']))
+        if total > MAX_BYTES:
+            fail('The stored Markdown library exceeds its 8 MiB attachment limit.', 413)
+        seen.add(path.casefold())
+        ids.add(asset['id'])
+
+def validate_note(note):
+    meta = note.get('markdown')
+    if not isinstance(meta, dict) or set(meta) != {'path','original','digest','title','folder'}:
+        fail('Invalid Markdown note metadata.')
+    if (not filename(meta['path']).lower().endswith('.md') or
+        not isinstance(meta['original'], str) or len(meta['original'].encode('utf-8')) > MAX_TEXT or
+        not isinstance(meta['digest'], str) or not re.fullmatch(r'[0-9a-f]{64}', meta['digest']) or
+        not all(isinstance(meta[k], str) and len(meta[k]) <= 1000 for k in ('title','folder'))):
+        fail('Invalid Markdown note metadata.')
+
+def link_id(target, source, paths, wiki):
+    try:
+        uri = urlsplit(target.strip().strip('<>'))
+    except ValueError:
+        return None
+    if uri.scheme or uri.netloc or not uri.path or uri.path.startswith(('/', '\\')):
+        return None
+    part = unquote(uri.path)
+    if '\\' in part:
+        return None
+    sibling = posixpath.normpath(posixpath.join(posixpath.dirname(source), part))
+    candidates = [sibling] + ([posixpath.normpath(part)] if wiki else [])
+    for key in candidates:
+        for name in (key, key+'.md'):
+            if name.casefold() in paths:
+                return paths[name.casefold()]
+    if wiki and '/' not in part:
+        matches = [ident for key,ident in paths.items() if posixpath.basename(key) in (part.casefold(),part.casefold()+'.md')]
+        if len(matches) == 1:
+            return matches[0]
+    return None
+
+def render(raw, source, paths):
+    def inline(line):
+        fragments = []
+        prev = 0
+        for match in LINK.finditer(line):
+            fragments.append(escape(line[prev:match.start()], quote=False))
+            wiki, label, dest = match.groups()
+            label = (wiki.split('|',1)[-1] if wiki else label) or dest or ''
+            ident = link_id(wiki.split('|',1)[0] if wiki else dest, source, paths, bool(wiki))
+            if ident:
+                fragments.append(f'<a href="#" data-bbb-md-link="{ident}">{escape(label,quote=False)}</a>')
+            else:
+                fragments.append(escape(match[0],quote=False))
+            prev = match.end()
+        fragments.append(escape(line[prev:], quote=False))
+        return ''.join(fragments)
+    output = []
+    code = None
+    for line in raw.splitlines():
+        # Keep the original text; the preview need not implement every Markdown extension.
+        if line.startswith(('~~~','\x60\x60\x60')):
+            if code is None:
+                code = []
+            else:
+                output.append('<pre><code>'+escape('\n'.join(code),quote=False)+'</code></pre>')
+                code = None
+            continue
+        if code is not None:
+            code.append(line)
+            continue
+        heading = re.match(r'^(#{1,4})\s+(.+)$', line)
+        if heading:
+            tag = f'h{len(heading[1])}'
+            output.append(f'<{tag}>{inline(heading[2])}</{tag}>')
+        else:
+            output.append('<p>'+inline(line)+'</p>' if line else '<p><br></p>')
+    if code is not None:
+        output.append('<pre><code>'+escape('\n'.join(code),quote=False)+'</code></pre>')
+    return ''.join(output) or '<p><br></p>'
+
+def ingest(payload, workspace):
+    if not isinstance(payload,dict) or not isinstance(payload.get('files'),list) or not 1<=len(payload['files'])<=MAX_FILES:
+        fail('Select a folder with between 1 and 500 supported files.')
+    root = filename(payload.get('name'))
+    if '/' in root:
+        fail('Choose one Markdown folder.')
+    prefix = root
+    occupied = {folder.casefold().split('/')[0] for folder in workspace['folders']}
+    occupied.update(a['path'].split('/')[0].casefold() for a in workspace.get('markdownAssets',[]))
+    counter = 2
+    while prefix.casefold() in occupied:
+        prefix = f'{root} ({counter})'
+        counter += 1
+    paths, parsed, total = {}, [], 0
+    for file in payload['files']:
+        if not isinstance(file,dict) or set(file) != {'path','data'}:
+            fail('Invalid Markdown library file.')
+        path = filename(file['path'])
+        filename(prefix+'/'+path)
+        key = path.casefold()
+        if key in paths:
+            fail('Two selected paths differ only in case.')
+        ext = posixpath.splitext(path)[1].lower()
+        raw = binary(file['data'])
+        total += len(raw)
+        if total > MAX_BYTES:
+            fail('The import exceeds 8 MiB.',413)
+        if ext == '.md':
+            if len(raw) > MAX_TEXT:
+                fail('A Markdown file exceeds 256 KiB.',413)
+            try:
+                raw = raw.decode('utf-8')
+            except UnicodeDecodeError:
+                fail('Markdown files must be encoded as UTF-8.')
+        elif ext not in ASSET_EXT:
+            fail('The folder contains an unsupported file type.')
+        ident = secrets.token_hex(12)
+        paths[key] = ident
+        parsed.append((path, ident, raw))
+    for path in paths:
+        parents = path.split('/')
+        if any('/'.join(parents[:i]) in paths for i in range(1,len(parents))):
+            fail('A file and a folder have the same path.')
+    notes, assets, folders = [], [], set()
+    for path, ident, raw in parsed:
+        full = prefix+'/'+path
+        if isinstance(raw,str):
+            folder, basename = posixpath.split(full)
+            title = basename[:-3]
+            html = render(raw.removeprefix('\ufeff'), path, paths)
+            folders.add(folder)
+            notes.append({'id':ident,'kind':'note','title':title,'folder':folder,'favorite':False,'html':html,
+                          'markdown':{'path':full,'original':raw,'digest':digest(html),'title':title,'folder':folder}})
+        else:
+            assets.append({'id':ident,'path':full,'data':base64.b64encode(raw).decode('ascii')})
+    if not notes:
+        fail('The selection contains no Markdown notes.')
+    return notes, sorted(folders), assets
+
+def clean_part(value, fallback):
+    result=re.sub(r'[\\/:<>"|?*\x00-\x1f\x7f]','_',value).strip(' .')[:75].rstrip(' .')
+    if not result or BLOCKED_NAMES.fullmatch(result.split('.')[0]):
+        return fallback
+    return result
+
+
+class SharingHTML(SafeHTML):
+    """Emit opaque, local placeholders for valid managed links in the active HTML."""
+    def __init__(self, source, destination_paths):
+        super().__init__()
+        self.source = source
+        self.destination_paths = destination_paths
+        self.references = {}
+        self.anchors = []
+
+    def handle_starttag(self, tag, attributes):
+        if not self.blocked and tag == 'a':
+            managed = [value for name, value in attributes if name == 'data-bbb-md-link']
+            if managed:
+                hrefs = [value for name, value in attributes if name == 'href']
+                # A forged/ambiguous attribute must not opt an unrelated asset into export.
+                ident = managed[0] if len(managed) == 1 and hrefs == ['#'] else None
+                path = self.destination_paths.get(ident) if isinstance(ident, str) and ASCII_ID.fullmatch(ident) else None
+                if not path:
+                    self.anchors.append(False)
+                    return
+                token = 'https://markdown.invalid/' + secrets.token_hex(12)
+                relative = quote(posixpath.relpath(path, posixpath.dirname(self.source) or '.'))
+                self.references[token] = (ident, relative)
+                self.anchors.append(True)
+                return super().handle_starttag(tag, [('href', token)])
+            self.anchors.append(True)
+        return super().handle_starttag(tag, attributes)
+
+    def handle_endtag(self, tag):
+        if not self.blocked and tag == 'a':
+            if not self.anchors or not self.anchors.pop():
+                return
+        return super().handle_endtag(tag)
+
+
+def indexed_import_paths(originals):
+    """Rebuild only unambiguous original import links; omit conflicting paths."""
+    by_root = {}
+    for ident, path in originals.items():
+        root, sep, relative = path.partition('/')
+        if not sep or not relative:
+            continue
+        paths = by_root.setdefault(root.casefold(), {})
+        key = relative.casefold()
+        if key in paths and paths[key] != ident:
+            paths[key] = None
+        else:
+            paths[key] = ident
+    return {root: {path: ident for path, ident in paths.items() if ident}
+            for root, paths in by_root.items()}
+
+
+def archive(workspace):
+    assets = workspace.get('markdownAssets',[])
+    validate_assets(assets)
+    plans = []
+    ids = {a['id']:a['path'] for a in assets}
+    used = {a['path'].casefold() for a in assets}
+    dir_names = {d for a in used for d in [a.rpartition('/')[0]]}
+    entries = [n for n in workspace.get('notes',[]) if n.get('kind') == 'note']
+    originals={**ids,**{n['id']:n['markdown']['path'] for n in entries if n.get('markdown')}}
+    ambiguous_ids = set(ids) & {n['id'] for n in entries}
+    for ident in ambiguous_ids:
+        originals.pop(ident,None)
+    for n in sorted(entries,key=lambda n: not bool(n.get('markdown'))):
+        meta = n.get('markdown')
+        if meta:
+            validate_note(n)
+        if meta and n['title'] == meta['title'] and n['folder'] == meta['folder']:
+            preferred = meta['path']
+        else:
+            folder='/'.join(clean_part(p,'Folder') for p in n['folder'].split('/')[:2])
+            preferred = folder+'/'+clean_part(n['title'],'Note')+'.md'
+        stem = preferred[:-3]
+        path = preferred
+        suffix = 2
+        # Resolve file/directory and case collisions without overwriting any entry.
+        if any('/'.join(path.casefold().split('/')[:i]) in used for i in range(1,len(path.split('/')))):
+            stem = 'Note-'+n['id'][:24]
+            path = stem+'.md'
+        while path.casefold() in used or path.casefold() in dir_names or any(x.startswith(path.casefold()+'/') for x in used):
+            path = stem+f' ({suffix}).md'
+            suffix += 1
+        used.add(path.casefold())
+        filename(path)
+        ids[n['id']] = path
+        plans.append((n,path))
+    for ident in ambiguous_ids:
+        ids.pop(ident,None)
+    retained = set()
+    original_paths = indexed_import_paths(originals)
+    output=io.BytesIO()
+    with ZipFile(output,'w',ZIP_DEFLATED,compresslevel=3) as zipfile:
+        for note,path in plans:
+            meta = note.get('markdown')
+            html = note.get('html','')
+            marking = SharingHTML(path, ids)
+            marking.feed(html)
+            marking.close()
+            referenced = {ident for ident, _ in marking.references.values()}
+            unchanged = (meta and path==meta['path'] and digest(html)==meta['digest'] and
+                         all(ids[ident]==originals.get(ident) for ident in referenced))
+            if unchanged:
+                root, _, source = meta['path'].partition('/')
+                # Do not let a saved digest or a dangling/ambiguous HTML link
+                # authorize an attachment missing from the original Markdown.
+                unchanged = bool(source and render(meta['original'].removeprefix('\ufeff'), source,
+                                                   original_paths.get(root.casefold(),{})) == html)
+            if unchanged:
+                # Preserve raw formatting, front matter and wiki links for unchanged imports.
+                text = meta['original'].encode('utf-8')
+                retained.update(referenced)
+            else:
+                changed={**note,'html':''.join(marking.out)}
+                text=export_note(changed,'md')[0].decode('utf-8')
+                for token,(ident,relative) in marking.references.items():
+                    if token in text:
+                        text=text.replace(token,relative)
+                        retained.add(ident)
+                text=text.encode('utf-8')
+            zipfile.writestr(path,text)
+        for asset in assets:
+            if asset['id'] in retained:
+                zipfile.writestr(asset['path'],binary(asset['data']))
+    return output.getvalue()
