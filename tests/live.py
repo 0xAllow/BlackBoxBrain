@@ -29,6 +29,8 @@ def browser(origin,pdf):
         recovery=page.input_value('#recovery-code-display')
         if not recovery:raise RuntimeError('No recovery code displayed')
         page.keyboard.press('Escape')
+        from tests.note_import import check
+        check(page,origin,password)
         page.click('[data-rail-module=pdf]')
         page.set_input_files('#pdf-files',dict(name='paper.pdf',mimeType='application/pdf',buffer=pdf))
         page.click('[data-module-action=extract]')

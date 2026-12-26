@@ -61,12 +61,25 @@ The service listens on `127.0.0.1`. BlackBoxBrain uses Argon2id for password-bas
 
 | Start with | What to do |
 | --- | --- |
+| An AI response or chat selection | Open a note and press **Ctrl+V** at the cursor. For a preview, use **Document → Import**. |
 | A Markdown folder | Open **Markdown Library**, choose a folder, review the file list and select **Import selected files**. |
 | A PDF with selectable text | Open **PDF**, choose a file and select **Extract**. Use **Save as Note** for edited text or **Save PDF to Search** for the original and its searchable text. Image-only scans have no text to extract. |
 | Connected ideas | Open **Idea Map**, create cards and link them to notes. Use **New sub-map** to explore a branch. Open that sub-map and choose **Export** to save just that branch as PDF, PNG, SVG or JSON. |
 | Notes to use elsewhere | Export an individual note, or select **Export notes and attachments (ZIP)** in **Markdown Library**. |
 
 **Document exports and Markdown ZIPs are unencrypted.** Use an [encrypted backup](#backup-and-restore) to preserve or move the full workspace.
+
+### Rich Text & AI Chat Import
+
+Bring content from ChatGPT and other AI conversations into editable notes using rich-text copy/paste or a Markdown, TXT, HTML, or BlackBoxBrain single-note JSON file. The local importer sanitizes HTML and preserves supported text formatting, inline colors, tables, links, and separate code blocks. Use **Document → Import** to preview content before adding it; unsupported styles and colors that are not included in the source cannot be reproduced exactly.
+
+1. Select the conversation text in your browser and copy it. A chat's **Copy** button may supply only plain text or Markdown.
+2. Open **Document → Import**, paste into the box or choose a UTF-8 file up to 1 MiB. Supported files include Markdown, TXT, HTML and single-note JSON exported by BlackBoxBrain 1.0.
+3. Review the preview. Switch to **Markdown** or **Plain text** when available. Choose **Append to note** to keep existing content. Use **Document → Undo** to reverse the addition.
+
+The importer runs locally. It keeps supported inline text and background colors, tables and separate code blocks. It removes scripts, external images and page styles. Colors supplied only by the original site's theme cannot be recovered. The Markdown reader recognizes headings, basic lists, quotes, bold, inline code and fenced code blocks. For best results, ask your assistant to put each code sample in its own fenced block with a language label.
+
+JSON imports the note body only. The destination keeps its title, folder and identity. Attachments and other workspace records are excluded. Use a vault backup to transfer the complete workspace.
 
 ## AI Assistant
 

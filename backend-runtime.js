@@ -189,28 +189,35 @@
   for(const name of ['renderRight','renderNodes','syncStage']){const original=window[name];window[name]=function(...args){const result=original(...args);queueMicrotask(changed);return result;};}
   // CSP is backed by a DOM allowlist when loading rich-text notes.
   const originalNote=renderNote;
-  function sanitizeNoteHTML(html){
+  function sanitizeNoteHTML(html,external=false){
     const template=document.createElement('template');template.innerHTML=html||'';
-    const tags=new Set(['P','BR','DIV','SPAN','STRONG','B','EM','I','U','S','STRIKE','UL','OL','LI','BLOCKQUOTE','H1','H2','H3','H4','PRE','CODE','A','IMG','FONT']);
+    const tags=new Set(['P','BR','DIV','SPAN','STRONG','B','EM','I','U','S','STRIKE','UL','OL','LI','BLOCKQUOTE','H1','H2','H3','H4','PRE','CODE','A','IMG','FONT','TABLE','CAPTION','THEAD','TBODY','TFOOT','TR','TH','TD','HR','H5','H6','SUB','SUP','MARK','DEL','KBD']);
     for(const element of template.content.querySelectorAll('*')){
-      if(!tags.has(element.tagName)){element.remove();continue;}
+      if(element.namespaceURI!=='http://www.w3.org/1999/xhtml'||!tags.has(element.tagName)){element.remove();continue;}
+      if(external)element.removeAttribute('data-bbb-md-link');
       for(const attr of [...element.attributes]){
         const allowed=attr.name==='style'||element.tagName==='IMG'&&['width','height'].includes(attr.name)&&/^\d{1,5}$/.test(attr.value)&&Number(attr.value)<=10000||['data-language','data-code-mode'].includes(attr.name)&&/^[a-z0-9+-]{1,30}$/.test(attr.value)||attr.name==='data-token'&&['keyword','string','number','comment'].includes(attr.value)||attr.name==='data-bbb-color'&&attr.value==='default'||element.tagName==='A'&&((attr.name==='href'&&(/^https?:\/\//i.test(attr.value)||attr.value==='#'&&element.hasAttribute('data-bbb-md-link')))||(attr.name==='data-bbb-md-link'&&/^[a-z0-9]{24}$/.test(attr.value)))||element.tagName==='IMG'&&attr.name==='src'&&/^data:image\/(png|jpeg|gif|webp);base64,/i.test(attr.value)||element.tagName==='FONT'&&['color','size'].includes(attr.name);
         if(!allowed)element.removeAttribute(attr.name);
       }
+      if(element.tagName==='IMG'&&!element.hasAttribute('src')){element.remove();continue;}
       if(element.tagName==='A'&&!element.hasAttribute('data-bbb-md-link')){element.target='_blank';element.rel='noopener noreferrer';}
-      if(element.hasAttribute('style')){const clean=[];for(const prop of ['color','background-color','font-size','font-weight','font-style','text-decoration','text-align','margin-left','margin-bottom','line-height','width','height','max-width']){const value=element.style.getPropertyValue(prop);if(value&&!/url|expression|var|[<>]/i.test(value))clean.push(prop+':'+value);}element.setAttribute('style',clean.join(';'));}
+      if(element.hasAttribute('style')){const clean=[];for(const prop of ['color','background-color','font-size','font-weight','font-style','text-decoration','text-align','margin-left','margin-bottom','line-height','width','height','max-width']){const value=element.style.getPropertyValue(prop);if(value&&(!external||['color','background-color','font-weight','font-style','text-decoration','text-align'].includes(prop))&&!/url|expression|var|[<>]/i.test(value))clean.push(prop+':'+value);}element.setAttribute('style',clean.join(';'));}
     }
     return template.innerHTML;
   }
   renderNote=function(n){
     originalNote({...n,html:sanitizeNoteHTML(n.html)});const pill=$('.note-meta .pill');if(pill)pill.textContent='NOTE';
   };
+  api.cleanImportedHTML=html=>sanitizeNoteHTML(html,true);
   document.addEventListener('paste',event=>{
-    const editor=document.querySelector('#note-editor');if(!editor?.contains(event.target))return;
-    const html=event.clipboardData?.getData('text/html');if(!html)return;
-    event.preventDefault();event.stopImmediatePropagation();
-    document.execCommand('insertHTML',false,sanitizeNoteHTML(html));window.BBBEditorTools?.commit();
+    const editor=document.querySelector('#note-editor');
+    if(!editor?.contains(event.target)||!event.clipboardData)return;
+    if(api.pasteNote)return api.pasteNote(event,editor);
+    // If an update is incomplete, never let the browser insert unfiltered HTML.
+    if(event.clipboardData.getData('text/html')){
+      event.preventDefault();
+      document.execCommand('insertText',false,event.clipboardData.getData('text/plain'));
+    }
   },true);
   let watch,quitting=false;
   async function quitDesktop(fromTray=false){
@@ -263,6 +270,7 @@
     revision=0;saved='';void api.lock();window.dispatchEvent?.(new CustomEvent('bbb-workspace-locked'));
   }
   async function lock(message='Workspace locked.'){
+    document.getElementById('note-import')?.close();
     app.inert=true;login.hidden=false;
     try{await flush();}catch{message='Workspace locked. Some edits could not be saved.';}
     purge(message);

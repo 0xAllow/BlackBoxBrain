@@ -7,3 +7,19 @@
 .note-toolbar{flex-wrap:wrap;overflow:visible}.note-toolbar .note-export{margin:0 6px 0 0;display:flex;align-items:center;gap:5px;flex-wrap:wrap}.note-export>#note-export-button{color:var(--text);border-color:var(--accent);white-space:nowrap}#note-export-menu:not([hidden]){display:flex;gap:4px;flex-wrap:wrap}
 .model-key{display:flex;gap:6px;align-items:center}.model-key input{min-width:0;flex:1}.model-advanced{margin:12px 0}.model-advanced>summary{cursor:pointer;color:var(--muted)}
 .note-toolbar:has(.note-tool-panel){align-items:flex-start;gap:6px;position:relative}.note-tool-panel{border:1px solid var(--border);border-radius:5px;font-size:12px}.note-tool-panel>summary{cursor:pointer;padding:7px 10px;color:var(--text);list-style:none}.note-tool-panel[open]{flex-basis:100%}.note-tool-content{display:flex;align-items:center;gap:7px;flex-wrap:wrap;padding:9px;border-top:1px solid var(--border);background:var(--panel)}.note-tool-content .note-findbar{margin:0;border:0;padding:0;width:100%}.note-tool-content .note-layout-controls{gap:7px}.note-tool-content input[type=number]{max-width:90px}.note-tool-panel::details-content{transition:content-visibility .15s allow-discrete,height .15s;interpolate-size:allow-keywords;overflow:clip;height:0}.note-tool-panel[open]::details-content{height:auto}.saved-attachments{padding-top:15px;overflow-wrap:anywhere}@media(prefers-reduced-motion:reduce){.note-tool-panel::details-content{transition:none}}
+
+#note-import{color:var(--text);background:var(--panel);border:1px solid var(--border);border-radius:12px;width:min(650px,94vw);max-height:92vh;padding:20px;box-shadow:var(--shadow)}
+#note-import::backdrop{background:#0008}
+#note-import h2{margin:0;font-size:19px}
+#note-import p{color:var(--muted);font-size:13px;line-height:1.55}
+#note-import textarea,#note-import article,#note-import select{border-radius:6px;border:1px solid var(--border);color:var(--text);background:var(--bg);padding:10px}
+#note-import textarea{width:100%;resize:vertical}
+#note-import .import-options,#note-import footer{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin-top:12px;justify-content:space-between}
+#note-import input{max-width:100%;font-size:12px}
+#note-import article{min-height:100px;max-height:38vh;overflow:auto}
+#note-import article:empty:before{content:'Your preview will appear here.'}
+#note-import article a{pointer-events:none}
+#note-import footer{justify-content:flex-end}
+#note-import footer button{padding:9px 14px}
+#note-import footer button:last-child{background:var(--accent-bg);color:var(--text);border-color:var(--accent)}
+#note-import button:disabled{opacity:.5;cursor:default}
