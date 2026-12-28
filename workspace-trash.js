@@ -19,7 +19,7 @@
   let undoBox,undoMessage,undoControl,undoTimer,undoTicket;
   let lastShown=0,moveOrder=0,moveEpoch=0;
   const undoDuration=15000;
-  const kindLabel={note:'Note',card:'Card',submap:'Sub-map',pdf:'Saved PDF'};
+  const kindLabel={folder:'Folder',note:'Note',card:'Card',submap:'Sub-map',pdf:'Saved PDF'};
   const undoLive=el('span','');undoLive.className='bbb-trash-undo-live';
   undoLive.setAttribute('role','status');undoLive.setAttribute('aria-atomic','true');
   document.body.append(undoLive);
@@ -118,7 +118,9 @@
     trackMove(archived,ws.persist());
   };
   function restore(row){
-    if(row.kind==='note'){
+    if(row.kind==='folder'){
+      if(!BBBPlus.restoreFolder(row.entry))return false;
+    }else if(row.kind==='note'){
       if(note(row.entry.id)||notes.length>=10000)return false;
       const folder=folders.includes(row.entry.folder)?row.entry.folder:ws.mainMap().folder;
       notes.push({...row.entry,folder});
@@ -153,7 +155,10 @@
     return true;
   }
   function purge(row){
-    if(row.kind==='submap'){
+    if(row.kind==='folder'){
+      rows(listTrash().filter(item=>item!==row));
+      for(const child of row.entry.notes)if(state.organization?.notes)delete state.organization.notes[child.id];
+    }else if(row.kind==='submap'){
       const id=row.entry.id,root=ws.getRootCanvas();
       root.mapTrash=legacy().filter(item=>item.entry.id!==id);
       rows(listTrash().filter(item=>item.kind!=='card'||item.mapId!==id));
@@ -178,7 +183,7 @@
     for(const row of all){
       const label=row.entry.title||(row.kind==='card'?'Untitled card':'Untitled');
       const line=el('li','');
-      line.append(el('span',label+' ('+({card:'Card',note:'Note',submap:'Sub-map',pdf:'Saved PDF'}[row.kind])+') '+new Date(row.deletedAt).toLocaleDateString()+' '));
+      line.append(el('span',label+' ('+({folder:'Folder',card:'Card',note:'Note',submap:'Sub-map',pdf:'Saved PDF'}[row.kind])+') '+new Date(row.deletedAt).toLocaleDateString()+' '));
       const blocked=row.kind==='card'&&!byMap(row.mapId);
       {
         const control=button('Restore',()=>act(row,false));
@@ -195,7 +200,7 @@
   async function applyAction(row,permanent,{allow=()=>true}={}){
     const root=ws.getRootCanvas();
     if(operation||!root||!allow())return {};
-    const run=operation={};
+    const run=operation={};let checkpoint;
     try{
       let cleaned;
       if(row.kind==='pdf'){
@@ -210,6 +215,7 @@
         if(operation!==run||ws.getRootCanvas()!==root||!allow())return {};
         const current=findRow(row);
         if(!current)return {message:'This item is no longer in Trash.'};
+        checkpoint=window.BBBBackend.checkpoint();
         if(permanent){
           purge(current);
           cleaned=await ws.persistTrashPurge();
@@ -223,6 +229,7 @@
       if(operation!==run||ws.getRootCanvas()!==root)return {};
       return {changed:true,message:permanent?(cleaned?'Deleted from this workspace.':'Deleted from this workspace; SQLite journal cleanup was not confirmed.'):'Restored.'};
     }catch(error){
+      if(checkpoint&&operation===run){await checkpoint();if(dialog?.open)refresh();}
       return {message:row.kind==='pdf'?'Could not change saved PDF: '+error.message:
         'Not saved: '+error.message+' Do not reload before resolving the save error.'};
     }finally{if(operation===run)operation=null;}

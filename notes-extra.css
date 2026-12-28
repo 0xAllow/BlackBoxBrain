@@ -23,3 +23,18 @@
 #note-import footer button{padding:9px 14px}
 #note-import footer button:last-child{background:var(--accent-bg);color:var(--text);border-color:var(--accent)}
 #note-import button:disabled{opacity:.5;cursor:default}
+.bbb-plus{background:var(--panel);color:var(--text);border:1px solid var(--border);border-radius:11px;width:min(510px,94vw);max-height:85vh;padding:18px;overflow:auto;overflow-wrap:anywhere;box-shadow:var(--shadow)}
+.bbb-plus::backdrop{background:#0008}
+.bbb-plus header{display:flex;align-items:center;justify-content:space-between}
+.bbb-plus h3{margin:4px 0 12px}
+.bbb-plus button,.bbb-plus input,.bbb-plus select{margin:4px;padding:7px;max-width:95%}
+.bbb-plus input,.bbb-plus select{background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:5px}
+.bbb-plus input[type=color]{height:38px;vertical-align:middle}
+.bbb-plus .swatch{border-radius:50%;width:26px;height:26px;border:1px solid var(--border)}
+.bbb-plus label{display:block}
+.bbb-plus p{line-height:1.55}
+.note-meta{flex-wrap:wrap}
+#bbb-stats{color:var(--muted);margin-left:auto}
+.bbb-reading a{cursor:pointer}
+.bbb-reading .note-editor{user-select:text}
+#menu{max-height:90vh;overflow:auto}

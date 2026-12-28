@@ -2,7 +2,7 @@
 (()=>{
   const limit=1024*1024, maxNodes=12000;
   const fence=/^ {0,3}(`{3,}|~{3,})[ \t]*([^\s`~]*)[^\n]*$/;
-  function checkSize(text){
+  function checkSize(text,limit){
     if(text.length>limit||new TextEncoder().encode(text).length>limit)throw Error('Choose a smaller selection or file (1 MiB maximum).');
   }
   function block(parent,tag,text){
@@ -13,10 +13,30 @@
   }
   function inline(parent,line){
     let pos=0,count=0;
-    for(const m of line.matchAll(/(`)([^`]+)`|(\*\*)([^*]+)\*\*/g)){
+    const tokens=/`([^`]+)`|\*\*([^*]+)\*\*|\[([^\]\n]{1,2048})\]\((https?:\/\/)|\*([^*]+)\*|(?:\b_)([^_]+)_\b/gi;
+    for(const m of line.matchAll(tokens)){
+      if(m.index<pos)continue;
       if(++count>maxNodes)throw Error('Too much formatting. Choose a smaller selection.');
       parent.append(line.slice(pos,m.index));
-      block(parent,m[1]?'code':'strong',m[2]||m[4]);
+      if(m[4]){
+        const start=m.index+m[0].length-m[4].length;
+        let depth=1,end=start,raw='';
+        for(;end<line.length&&end-start<=4096;end++){
+          const ch=line[end];
+          if(/\s/.test(ch))break;
+          if(ch==='\\'&&/[()]/.test(line[end+1]||'')){raw+=line[++end];continue;}
+          if(ch==='(')depth++;
+          if(ch===')'&&--depth===0)break;
+          raw+=ch;
+        }
+        if(depth){parent.append(m[0]);pos=m.index+m[0].length;continue;}
+        pos=end+1;
+        try{
+          const u=new URL(raw);if(u.username||u.password||!['http:','https:'].includes(u.protocol))throw Error();
+          const a=block(parent,'a',m[3]);a.href=u.href;a.target='_blank';a.rel='noopener noreferrer';
+        }catch{parent.append(line.slice(m.index,pos));}
+        continue;
+      }else block(parent,m[1]?'code':m[2]?'strong':'em',m[1]||m[2]||m[5]||m[6]);
       pos=m.index+m[0].length;
     }
     parent.append(line.slice(pos));
@@ -26,23 +46,49 @@
     pre.dataset.codeMode=mode==='text'&&hint!=='text'?'auto':mode;
   }
   function markdown(root,text){
-    let marker='',code=[],list=null,pre;
-    for(const line of text.split('\n')){
-      const m=line.match(fence);
+    const lines=text.split('\n'),stack=[];
+    const cells=line=>line.trim().replace(/^\||\|$/g,'').split('|').map(v=>v.trim());
+    let marker='',code=[],pre;
+    for(let i=0;i<lines.length;i++){
+      const line=lines[i],m=line.match(fence);
       if(marker){
         if(m&&m[1][0]===marker[0]&&m[1].length>=marker.length&&line.trim()===m[1]){
           block(pre,'code',code.join('\n'));marker='';code=[];
         }else code.push(line);
         continue;
       }
-      const item=line.match(/^\s*([-*+]|\d{1,8}\.)\s+(.+)/);
+      if(!line.trim()&&stack.length)continue;
+      const item=line.match(/^(\s*)([-*+]|\d{1,8}\.)\s+(.+)/);
       if(item){
-        const tag=item[1].endsWith('.')?'ol':'ul';
-        if(list?.localName!==tag)list=block(root,tag);
-        inline(block(list,'li'),item[2]);continue;
+        const indent=item[1].replace(/\t/g,'    ').length,tag=item[2].endsWith('.')?'ol':'ul';
+        while(stack.length&&stack.at(-1).indent>indent)stack.pop();
+        if(stack.at(-1)?.indent===indent&&stack.at(-1).list.localName!==tag)stack.pop();
+        if(stack.at(-1)?.indent!==indent){
+          if(stack.length>32)throw Error('List nesting exceeds 32 levels.');
+          const list=block(stack.at(-1)?.li||root,tag);
+          if(tag==='ol')list.start=parseInt(item[2],10);
+          stack.push({list,indent});
+        }
+        const top=stack.at(-1);top.li=block(top.list,'li');
+        if(tag==='ol'&&parseInt(item[2],10)!==1)top.li.value=parseInt(item[2],10);
+        inline(top.li,item[3]);continue;
       }
-      list=null;
+      stack.length=0;
       if(m){marker=m[1];pre=block(root,'pre');setLanguage(pre,m[2]);continue;}
+      if(line.includes('|')&&lines[i+1]?.includes('|')&&cells(lines[i+1]).every(c=>/^:?-{3,}:?$/.test(c))){
+        const table=block(root,'table');
+        let total=0;
+        function row(content,tag){
+          const tr=block(table,'tr');
+          for(const cell of cells(content)){
+            if(++total>maxNodes)throw Error('Too many table cells.');
+            inline(block(tr,tag),cell);
+          }
+        }
+        row(line,'th');i++;
+        while(lines[i+1]?.includes('|'))row(lines[++i],'td');
+        continue;
+      }
       const h=line.match(/^(#{1,6}|>)\s+(.*)/);
       if(!line)block(block(root,'p'),'br');
       else inline(block(root,h?(h[1]==='>'?'blockquote':'h'+h[1].length):'p'),h?h[2]:line);
@@ -57,6 +103,9 @@
     const source=t.content;
     budget(source);
     source.querySelectorAll('script,style,svg,math,iframe,object,embed,template,noscript,button,input,textarea,select,link,meta,title,[hidden],[aria-hidden="true"]').forEach(el=>el.remove());
+    for(const el of source.querySelectorAll('[style]')){
+      if(el.style.display==='none'||el.style.visibility==='hidden'||el.style.opacity==='0')el.remove();
+    }
     // Chat providers commonly wrap the whole answer in article/section elements.
     for(const el of source.querySelectorAll('article,section,main,aside,header,footer,figure,figcaption,details,summary,dl,dt,dd,form,time,small,label,abbr,cite')){
       const wrapper=source.ownerDocument.createElement(el.matches('time,small,label,abbr,cite')?'span':'div');
@@ -92,7 +141,7 @@
     root.append(t.content);
   }
   function parse(format,input){
-    checkSize(input);
+    checkSize(input,format==='json'?32*limit:limit);
     let text=input.replace(/^\uFEFF/,'').replace(/\r\n?/g,'\n');
     const root=document.createDocumentFragment();
     if(format==='json'){
@@ -102,7 +151,9 @@
         throw Error('Expected a BlackBoxBrain v1 note export.');
       text=data.note.html;format='html';
     }
-    if(format==='html')rich(root,text);
+    const ownMarkdown=format==='md'&&text.match(/^# ([^\n]+)\n\n<!-- BlackBoxBrain rich note -->\n([\s\S]*)$/);
+    if(ownMarkdown){block(root,'h1',ownMarkdown[1]);rich(root,ownMarkdown[2]);}
+    else if(format==='html')rich(root,text);
     else if(format==='md'){
       if(text.split('\n',maxNodes+1).length>maxNodes)throw Error('Too many lines. Choose a smaller selection.');
       markdown(root,text);
@@ -146,6 +197,7 @@
     }
     const next=document.createRange();next.setStartAfter(last);next.collapse(true);
     selection.removeAllRanges();selection.addRange(next);
+    BBBBackend.checkNoteImport(editor.innerHTML);
     BBBEditorTools.commit();
   }
   BBBBackend.pasteNote=(event,editor)=>{
@@ -158,7 +210,9 @@
     }
     try{
       const fragment=parse(data.format,data.input);
-      insertAtCursor(editor,fragment);
+      const before=editor.cloneNode(true);
+      try{insertAtCursor(editor,fragment);}
+      catch(error){editor.replaceChildren(...before.childNodes);throw error;}
     }
     catch(error){alert(error.message+' You can use Document → Import to preview or paste as text.');}
   };
@@ -170,7 +224,7 @@
     const dialog=document.createElement('dialog');
     dialog.id='note-import';dialog.setAttribute('aria-labelledby','import-heading');
     dialog.innerHTML=`<h2 id="import-heading">Import into note</h2>
-      <p>Paste a chat selection or open a file up to 1 MiB. Only the note body is added.</p>
+      <p>Paste a chat selection or choose a file up to 1 MiB (32 MiB for note JSON). Only the note body is added.</p>
       <textarea autofocus rows="2" aria-label="Paste chat here" spellcheck="false" placeholder="Paste here with Ctrl+V"></textarea>
       <div class="import-options"><input type="file" aria-label="Open note file" accept=".md,.markdown,.txt,.htm,.html,.json">
         <select aria-label="Preview format" disabled><option value="html">Rich text</option><option value="md">Markdown</option><option value="txt">Plain text</option><option value="json">Note JSON</option></select></div>
@@ -218,7 +272,7 @@
       try{
         const ext=f.name.split('.').pop().toLowerCase();
         if(!['md','markdown','txt','htm','html','json'].includes(ext))throw Error('Choose a Markdown, TXT, HTML or BlackBoxBrain JSON file.');
-        if(f.size>limit)throw Error('Choose a file up to 1 MiB.');
+        if(f.size>(ext==='json'?32*limit:limit))throw Error('Choose a file up to 1 MiB (32 MiB for note JSON).');
         const bytes=await f.arrayBuffer();
         if(request!==serial||!dialog.open)return;
         const input=new TextDecoder('utf-8',{fatal:true}).decode(bytes);
@@ -232,9 +286,13 @@
     document.addEventListener('bbb-map-workspace-locked',close);
     append.onclick=()=>{
       if(!editor.isConnected||id!==state.active||append.disabled){close();return;}
+      if(preview.textContent.trim().length>20&&editor.textContent.includes(preview.textContent.trim())&&!confirm('This content may already be in the note. Append again?'))return;
       preview.querySelectorAll('a').forEach(link=>link.removeAttribute('tabindex'));
-      const body=block(editor,'div');
-      while(preview.firstChild)body.append(preview.firstChild);
+      const body=document.createElement('div');
+      const copy=preview.cloneNode(true);while(copy.firstChild)body.append(copy.firstChild);
+      try{BBBBackend.checkNoteImport(editor.innerHTML+body.outerHTML);}
+      catch(error){status.textContent=error.message;return;}
+      editor.append(body);
       BBBEditorTools.commit();close();editor.focus();body.scrollIntoView({block:'nearest'});
       void BBBBackend.persist().catch(()=>{
         if(editor.isConnected)alert('Content added but not saved. Check the status bar before leaving the note.');

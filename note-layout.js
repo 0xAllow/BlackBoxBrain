@@ -8,6 +8,6 @@
  document.addEventListener('mousedown',e=>{if(e.target.closest('[data-note-align],[data-note-layout]'))e.preventDefault();});
  document.addEventListener('click',e=>{const a=e.target.closest('[data-note-align]'),b=e.target.closest('[data-note-layout]');if(a)change('align',a.dataset.noteAlign);if(b)change(b.dataset.noteLayout);});
  document.addEventListener('change',e=>{if(e.target.id==='note-line-spacing')change('line',e.target.value);if(e.target.id==='note-paragraph-spacing')change('spacing',e.target.value);});
- document.addEventListener('keydown',e=>{if(e.altKey&&e.target.closest('#note-editor')&&['ArrowUp','ArrowDown'].includes(e.key)){e.preventDefault();change(e.key==='ArrowUp'?'up':'down');}});
+ document.addEventListener('keydown',e=>{if($('#note-editor')?.isContentEditable&&e.altKey&&e.target.closest('#note-editor')&&['ArrowUp','ArrowDown'].includes(e.key)){e.preventDefault();change(e.key==='ArrowUp'?'up':'down');}});
  window.BBBNoteLayout={clear(){range=null;}};
 })();

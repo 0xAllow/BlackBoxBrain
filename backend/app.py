@@ -71,6 +71,12 @@ def validate_note_fields(n):
     from .markdown_library import validate_note
     if not isinstance(n.get('id'),str) or not isinstance(n.get('title'),str) or not isinstance(n.get('folder'),str) or len(n['folder'])>1000:raise ServiceError('Invalid note fields.',400)
     if len(n['id'])>128 or not all(c.isalnum() or c in '-_' for c in n['id']) or len(n['title'])>1000 or not isinstance(n.get('favorite'),bool) or not isinstance(n.get('html',''),str):raise ServiceError('Invalid note fields.',400)
+    if type(n.get('pinned',False)) is not bool or type(n.get('modified',0)) is not int:
+        raise ServiceError('Invalid note metadata.',400)
+    if 'history' in n:
+        history=n['history']
+        if not isinstance(history,list) or len(history)>5 or any(not isinstance(v,dict) or set(v)!={'at','html'} or type(v['at']) is not int or not isinstance(v['html'],str) or len(v['html'])>150000 for v in history):
+            raise ServiceError('Invalid note history.',400)
     if 'attachments' in n:
         import base64
         attachments=n['attachments']
@@ -192,7 +198,7 @@ def validate_canvas(c):
     if not all(isinstance(edge,dict) and isinstance(edge.get('from'),str) and isinstance(edge.get('to'),str) and edge['from'] in node_ids and edge['to'] in node_ids for edge in c['edges']):raise ServiceError('Invalid map edges.',400)
     # Geometry and user HTML are never executed by the backend. The existing renderer remains intact.
 
-ASSETS={name for name in ['assistant-runtime.css','ai-assistant.js','ai-assistant.css','note-attachments.js','notes-toolbar.js','backup-ui.js','note-layout.js','note-export.js','note-import.js','code-blocks.js','note-images.js','explorer-tools.js','notes-extra.css','editor-tools.js','workspace-tools.js','ai-settings.js','map-tools.js','note-colors.js','usage-ui.js','enhancements.css','index.html','app.js','styles.css','localization.js','search.js','modules.js','modules.css','chrome.js','chrome.css','backend-client.js','backend-runtime.js','map-trash.js','workspace-trash.js','password-recovery.js','map-card-search.js','map-note-links.js','map-versions.js','map-history.js','map-backlinks.js','map-creative.js','markdown-library.js','pdf-library.js']}
+ASSETS={name for name in ['assistant-runtime.css','ai-assistant.js','ai-assistant.css','note-attachments.js','notes-toolbar.js','backup-ui.js','note-layout.js','note-export.js','note-import.js','workspace-plus.js','code-blocks.js','note-images.js','explorer-tools.js','notes-extra.css','editor-tools.js','workspace-tools.js','ai-settings.js','map-tools.js','note-colors.js','usage-ui.js','enhancements.css','index.html','app.js','styles.css','localization.js','search.js','modules.js','modules.css','chrome.js','chrome.css','backend-client.js','backend-runtime.js','map-trash.js','workspace-trash.js','password-recovery.js','map-card-search.js','map-note-links.js','map-versions.js','map-history.js','map-backlinks.js','map-creative.js','markdown-library.js','pdf-library.js']}
 SECURITY_HEADERS={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY','Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; frame-src 'none'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"}
 
 def create_app(config=None,*,router=None,clock=time.time,vault_identity=None):
@@ -437,6 +443,33 @@ def create_app(config=None,*,router=None,clock=time.time,vault_identity=None):
         if len(json.dumps(result,ensure_ascii=True).encode())>30*1024*1024:raise ServiceError('The workspace would exceed its size limit.',413)
         revision=store.write('workspace',session.key,result,expected)
         return {'revision':revision,'notes':added,'folders':folders,'assets':assets}
+
+    @app.get('/api/workspace/draft-key')
+    async def draft_key(session=Depends(auth)):
+        import base64, hmac
+        # Separate key for tab-local recovery. Never expose the vault key.
+        # Keep new drafts tied to the current key. Previously sealed drafts
+        # can still be opened after a password change or recovery.
+        def derive(key):
+            return base64.b64encode(hmac.digest(key,b'BlackBoxBrain/tab-draft/v1','sha256')).decode('ascii')
+        keys=store.recovery_keys(session.key)
+        return {'key':derive(keys[0]),'previous':[derive(k) for k in keys[1:]]}
+
+    @app.post('/api/markdown-library/share')
+    async def share_notes(req:Request,session=Depends(auth)):
+        from .markdown_library import archive
+        try:body=await req.json()
+        except ValueError:raise ServiceError('Invalid export selection.',400)
+        data=store.read('workspace',session.key,{'notes':[]})[1] or {'notes':[]}
+        selected=body.get('ids') if isinstance(body,dict) else None
+        if not isinstance(selected,list) or len(selected)>10000 or not all(isinstance(x,str) for x in selected):
+            raise ServiceError('Invalid export selection.',400)
+        ids=set(selected)
+        full=body.get('all') is True
+        entries=[n for n in data['notes'] if n['kind']=='note' and (full or n['id'] in ids)]
+        if not full and (not ids or len(entries)!=len(ids)):raise ServiceError('Check selected notes.',400)
+        async with work_limit:content=await asyncio.to_thread(archive,{**data,'notes':entries},full,True)
+        return Response(content,media_type='application/zip')
 
     @app.get('/api/markdown-library/export')
     async def export_markdown(session=Depends(auth)):

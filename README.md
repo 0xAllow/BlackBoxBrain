@@ -12,6 +12,10 @@ BlackBoxBrain runs in your browser through a local Python service. The core work
 
 *The animation and feature illustrations use sample data and simplified views of the interface. See the app screenshots for [Notes](docs/images/notes.png), [Idea Map](docs/images/idea-map.png) and [Backup & Restore](docs/images/backup.png).*
 
+## Updating an existing vault
+
+Create and verify an encrypted backup first. Quit BlackBoxBrain, extract the new source files into the existing application folder, and keep your local data and installation key. Run **Check** and **Start**. Older builds may reject workspaces containing folders in Trash. Keep your pre-update backup if you plan to roll back.
+
 ## Install and start
 
 1. Download the ZIP from the author's official GitHub repository. Extract **all files** into a permanent, writable folder on a local disk. Keep the application in that folder once you create a vault.
@@ -55,6 +59,21 @@ Organize notes, images and code in folders. Search notes alongside saved PDF pag
 
 The service listens on `127.0.0.1`. BlackBoxBrain uses Argon2id for password-based key derivation and AES-GCM to protect stored content in SQLite. An installation key is kept separately from the database, using Windows DPAPI or a private file under your Linux user profile. Protect your operating system account and lock the vault when you leave your desk.
 
+## Notes and folders
+
+- Select **Read** to follow a web link with one click. In **Edit**, use **Ctrl+click** to open it or click to review the address, copy, edit or remove it. **Links** filters destinations and groups duplicates without contacting the websites.
+- Right-click a note to pin, move or duplicate it. **Set name color** offers swatches, recent colors, a picker and HEX input. Right-click a folder to rename it, move its contents or delete it.
+- When deleting a folder, choose where to move its maps. Keep notes active or send them to Trash with the folder. The last folder needs a replacement. Restore the folder in **Trash** or use **Undo** immediately.
+- **Document** includes recent notes, Markdown copying and history. **Text Formatting → Clear formatting** acts on selected text. Word count, character count and the last recorded title or body edit appear above the note.
+
+BlackBoxBrain rich Markdown files preserve supported colors and code blocks when reimported through Markdown Library. ZIP exports shorten long Unicode names and disambiguate duplicate file paths for Windows and Linux.
+
+### Saving and recovery
+
+Wait for the encrypted save confirmation before quitting. Use one editing tab per vault. If a save fails, keep the tab open. When available, BlackBoxBrain encrypts changed note titles and bodies in tab storage and offers to recover them as separate notes on the next unlock in that tab. Up to five encrypted snapshots are kept per vault in the same tab. Use **Markdown Library > Manage recovery drafts** to preview and restore selected versions within the 30 MiB save budget. Unselected versions remain encrypted in this tab. Discard an unreadable snapshot only if you accept losing all versions in it. At capacity, new snapshots are refused to preserve earlier drafts. Browser storage limits, an expired session or closing the tab can prevent recovery. Maps, attachments and folder operations are outside this fallback. Pending encrypted versions in the same tab can still be opened after changing or resetting the password on the same vault. Keep that tab open until you have saved your recovered notes.
+
+Note history keeps up to five earlier bodies, sampled at most once per minute for bodies up to 150,000 characters. Earlier text may remain in history and encrypted backups after edits. History is excluded from single-note exports.
+
 ## Import and export
 
 ![An Idea Map connecting field notes about the night sky, with PDF, PNG, SVG and JSON export options](docs/images/blackboxbrain-02-idea-map.png)
@@ -67,6 +86,12 @@ The service listens on `127.0.0.1`. BlackBoxBrain uses Argon2id for password-bas
 | Connected ideas | Open **Idea Map**, create cards and link them to notes. Use **New sub-map** to explore a branch. Open that sub-map and choose **Export** to save just that branch as PDF, PNG, SVG or JSON. |
 | Notes to use elsewhere | Export an individual note, or select **Export notes and attachments (ZIP)** in **Markdown Library**. |
 
+In **Markdown Library**, export selected notes with linked library files or all active notes with all library files, including unlinked ones. Both options include legacy note attachments for the exported notes. Legacy HTML attachments use a safe .html.txt suffix. Review the ZIP before sharing.
+
+After permanently removing a note, open **Markdown Library → Review unused attachments**. Select the library files you no longer need and confirm deletion. Files with managed links in active notes, Trash or available note history are excluded. Resolve pending recovery drafts first. Check references outside the app and other tabs yourself. Existing backups and exported copies remain unchanged.
+
+Markdown ZIPs keep nested folder paths when you rename a note. TXT and Markdown exports separate headings through level six.
+
 **Document exports and Markdown ZIPs are unencrypted.** Use an [encrypted backup](#backup-and-restore) to preserve or move the full workspace.
 
 ### Rich Text & AI Chat Import
@@ -74,12 +99,12 @@ The service listens on `127.0.0.1`. BlackBoxBrain uses Argon2id for password-bas
 Bring content from ChatGPT and other AI conversations into editable notes using rich-text copy/paste or a Markdown, TXT, HTML, or BlackBoxBrain single-note JSON file. The local importer sanitizes HTML and preserves supported text formatting, inline colors, tables, links, and separate code blocks. Use **Document → Import** to preview content before adding it; unsupported styles and colors that are not included in the source cannot be reproduced exactly.
 
 1. Select the conversation text in your browser and copy it. A chat's **Copy** button may supply only plain text or Markdown.
-2. Open **Document → Import**, paste into the box or choose a UTF-8 file up to 1 MiB. Supported files include Markdown, TXT, HTML and single-note JSON exported by BlackBoxBrain 1.0.
-3. Review the preview. Switch to **Markdown** or **Plain text** when available. Choose **Append to note** to keep existing content. Use **Document → Undo** to reverse the addition.
+2. Open **Document → Import**, paste into the box or choose a UTF-8 file up to 1 MiB (32 MiB for note JSON). Supported files include Markdown, TXT, HTML and single-note JSON exported by BlackBoxBrain 1.0.
+3. Review the preview. The app checks the combined workspace size before adding an import. A 30 MiB import budget leaves room for save metadata. If the check fails, reduce the selection or free space first. Switch to **Markdown** or **Plain text** when available. Choose **Append to note** to keep existing content. Use **Document → Undo** to reverse the addition.
 
-The importer runs locally. It keeps supported inline text and background colors, tables and separate code blocks. It removes scripts, external images and page styles. Colors supplied only by the original site's theme cannot be recovered. The Markdown reader recognizes headings, basic lists, quotes, bold, inline code and fenced code blocks. For best results, ask your assistant to put each code sample in its own fenced block with a language label.
+The importer runs locally. It keeps supported inline text and background colors, tables and separate code blocks. It removes scripts, external images and page styles. Colors supplied only by the original site's theme cannot be recovered. The Markdown reader recognizes headings, numbered and nested lists, simple pipe tables, HTTP(S) links, quotes, bold, italics, inline code and fenced code blocks. For best results, ask your assistant to put each code sample in its own fenced block with a language label.
 
-JSON imports the note body only. The destination keeps its title, folder and identity. Attachments and other workspace records are excluded. Use a vault backup to transfer the complete workspace.
+Single-note JSON exports include the current title, note type and HTML body. The original Markdown source, folder, attachments and version history are excluded. Review older exports before sharing them. JSON imports the note body only. The destination keeps its title, folder and identity. Attachments and other workspace records are excluded. Use a vault backup to transfer the complete workspace.
 
 ## AI Assistant
 
@@ -145,7 +170,7 @@ For scheduled copies, open **Automatic backups**, choose an interval, retention 
 <details>
 <summary>Verification scope and developer commands</summary>
 
-The Windows x64 preflight passed all 12 stages on Python 3.12.10 with PyMuPDF 2.2. It checked the temporary installation, PDF extraction, backup and recovery, local access controls, shortcut creation and tray registration. Real desktop clicks and provider accounts require separate checks. The [earlier Linux checks](docs/verification.md) used PyMuPDF 1.26.6 for the installation test.
+An earlier Windows x64 build passed all 12 preflight stages on Python 3.12.10 with PyMuPDF 2.2. It checked the temporary installation, PDF extraction, backup and recovery, local access controls, shortcut creation and tray registration. Real desktop clicks and provider accounts require separate checks. The [earlier Linux checks](docs/verification.md) used PyMuPDF 1.26.6 for the installation test.
 
 Windows installation and repair check the [PyMuPDF 2.2 Windows x64 wheel](https://pypi.org/project/pymupdf/2.2/#files) against its published SHA-256. This check covers that wheel only. Use trusted sources for all packages.
 

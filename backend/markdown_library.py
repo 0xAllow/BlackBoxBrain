@@ -96,7 +96,29 @@ def link_id(target, source, paths, wiki):
             return matches[0]
     return None
 
+class RichNoteHTML(SafeHTML):
+    """Use the export allowlist, resolving only relative links to library entries."""
+    def __init__(self,source,paths):
+        super().__init__()
+        self.source,self.paths=source,paths
+
+    def handle_starttag(self,tag,attributes):
+        if not self.blocked and tag=='a':
+            href=dict(attributes).get('href')
+            ident=link_id(href,self.source,self.paths,False) if href else None
+            if ident and ASCII_ID.fullmatch(ident):
+                self.out.append(f'<a href="#" data-bbb-md-link="{ident}">')
+                return
+        super().handle_starttag(tag,attributes)
+
+
 def render(raw, source, paths):
+    rich=re.match(r'^# [^\r\n]*\r?\n\r?\n<!-- BlackBoxBrain rich note -->\r?\n',raw)
+    if rich:
+        parser=RichNoteHTML(source,paths)
+        parser.feed(raw[rich.end():])
+        parser.close()
+        return ''.join(parser.out)
     def inline(line):
         fragments = []
         prev = 0
@@ -254,15 +276,53 @@ def indexed_import_paths(originals):
             for root, paths in by_root.items()}
 
 
-def archive(workspace):
+def bounded(text, units=230, octets=255):
+    # Windows counts UTF-16 code units, Linux commonly limits each component to 255 bytes.
+    return text.encode('utf-8')[:octets].decode('utf-8','ignore').encode('utf-16-le')[:2*units].decode('utf-16-le','ignore').rstrip(' .')
+
+
+def allocate(preferred, used, directories, counters):
+    folders,leaf=posixpath.split(preferred)
+    parts=[bounded(part) or 'Folder' for part in folders.split('/') if part]
+    stem,ext=posixpath.splitext(leaf)
+    parent='/'.join(parts)
+    if parent:parent+='/'
+    room=230-len(parent.encode('utf-16-le'))//2-len(ext)
+    if room<1 or any('/'.join(parts[:i]).casefold() in used for i in range(1,len(parts)+1)):
+        parent='';room=230-len(ext)
+    token=(parent+stem+ext).casefold()
+    i=counters.get(token,1)
+    while True:
+        suffix='' if i==1 else f' ({i})'
+        if len(suffix)>=room:
+            suffix=str(i)
+            if len(suffix)>room:
+                parent='';room=230-len(ext);continue
+            base=''
+        else:
+            base=bounded(stem,room-len(suffix),255-len((suffix+ext).encode())) or '_'
+            if BLOCKED_NAMES.fullmatch(base.split('.')[0]):base='_'
+        path=parent+base+suffix+ext
+        key=path.casefold()
+        if key not in used and key not in directories:
+            filename(path)
+            used.add(key)
+            counters[token]=i+1
+            if parent:
+                directories.update('/'.join(parts[:j]).casefold() for j in range(1,len(parts)+1))
+            return path
+        i+=1
+
+
+def archive(workspace, include_all=False, captures=False):
     assets = workspace.get('markdownAssets',[])
     validate_assets(assets)
     plans = []
-    ids = {a['id']:a['path'] for a in assets}
-    used = {a['path'].casefold() for a in assets}
-    dir_names = {d for a in used for d in [a.rpartition('/')[0]]}
+    used,directories,counters=set(),set(),{}
+    ids={a['id']:allocate(a['path'],used,directories,counters) for a in assets}
+    asset_paths=ids.copy();original_assets={a['id']:a['path'] for a in assets}
     entries = [n for n in workspace.get('notes',[]) if n.get('kind') == 'note']
-    originals={**ids,**{n['id']:n['markdown']['path'] for n in entries if n.get('markdown')}}
+    originals={**original_assets,**{n['id']:n['markdown']['path'] for n in entries if n.get('markdown')}}
     ambiguous_ids = set(ids) & {n['id'] for n in entries}
     for ident in ambiguous_ids:
         originals.pop(ident,None)
@@ -273,20 +333,10 @@ def archive(workspace):
         if meta and n['title'] == meta['title'] and n['folder'] == meta['folder']:
             preferred = meta['path']
         else:
-            folder='/'.join(clean_part(p,'Folder') for p in n['folder'].split('/')[:2])
-            preferred = folder+'/'+clean_part(n['title'],'Note')+'.md'
-        stem = preferred[:-3]
-        path = preferred
-        suffix = 2
-        # Resolve file/directory and case collisions without overwriting any entry.
-        if any('/'.join(path.casefold().split('/')[:i]) in used for i in range(1,len(path.split('/')))):
-            stem = 'Note-'+n['id'][:24]
-            path = stem+'.md'
-        while path.casefold() in used or path.casefold() in dir_names or any(x.startswith(path.casefold()+'/') for x in used):
-            path = stem+f' ({suffix}).md'
-            suffix += 1
-        used.add(path.casefold())
-        filename(path)
+            folder = (meta['path'].rpartition('/')[0] if meta and n['folder']==meta['folder']
+                      else '/'.join(clean_part(p,'Folder') for p in n['folder'].split('/')))
+            preferred=folder+'/'+clean_part(n['title'],'Note')+'.md'
+        path=allocate(preferred,used,directories,counters)
         ids[n['id']] = path
         plans.append((n,path))
     for ident in ambiguous_ids:
@@ -302,7 +352,7 @@ def archive(workspace):
             marking.feed(html)
             marking.close()
             referenced = {ident for ident, _ in marking.references.values()}
-            unchanged = (meta and path==meta['path'] and digest(html)==meta['digest'] and
+            unchanged = (meta and '<!-- BlackBoxBrain rich note -->' not in meta['original'] and path==meta['path'] and digest(html)==meta['digest'] and
                          all(ids[ident]==originals.get(ident) for ident in referenced))
             if unchanged:
                 root, _, source = meta['path'].partition('/')
@@ -324,6 +374,13 @@ def archive(workspace):
                 text=text.encode('utf-8')
             zipfile.writestr(path,text)
         for asset in assets:
-            if asset['id'] in retained:
-                zipfile.writestr(asset['path'],binary(asset['data']))
+            if include_all or asset['id'] in retained:
+                zipfile.writestr(asset_paths[asset['id']],binary(asset['data']))
+        if captures:
+            prefix='Note attachments'
+            while any(p.startswith(prefix.casefold()+'/') for p in used): prefix+='_'
+            for i,(note,path) in enumerate(plans,1):
+                for j,a in enumerate(note.get('attachments',[]),1):
+                    ext='png' if a['mime']=='image/png' else 'html.txt'
+                    zipfile.writestr(f"{prefix}/{i}-{bounded(clean_part(note['title'],'Note'),150,230)}/{j}.{ext}",base64.b64decode(a['data'],validate=True))
     return output.getvalue()

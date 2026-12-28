@@ -40,7 +40,20 @@
   const paths=element('textarea');paths.readOnly=true;paths.rows=5;paths.setAttribute('aria-label','Import preview');
   paths.hidden=true;
   const importButton=button('Import selected files',importFiles);
-  const exportButton=button('Export notes and attachments (ZIP)',exportFiles);
+  const exportButton=button('Export notes and attachments (ZIP)',()=>{
+    const {panel,button:add,el}=BBBPlus,d=panel('Export notes and attachments');
+    el(d,'p','Unencrypted ZIP. All includes unlinked library files. Selected includes linked files. Active notes only.');
+    const checks=notes.filter(n=>n.kind==='note').map(n=>{
+      const label=el(d,'label'),box=el(label,'input');box.type='checkbox';box.value=n.id;label.append(n.folder+' / '+n.title);return box;
+    });
+    function download(all){
+      const ids=checks.filter(b=>b.checked).map(b=>b.value);
+      if(!all&&!ids.length)throw Error('Choose at least one note.');
+      if(!confirm('Export '+(all?checks.length:ids.length)+' notes and '+(all?'all':'linked')+' attachments as an unencrypted ZIP?'))return;
+      d.close();return exportFiles({ids,all});
+    }
+    add(d,'Export selected notes',()=>download(false));add(d,'Export all notes and attachments',()=>download(true));
+  });
   const close=button('Close',()=>dialog.close());
   importButton.disabled=true;
   let selection=null,busy=false,epoch=0;
@@ -49,7 +62,7 @@
     importButton.disabled=true;
   }
   function pending(value){
-    busy=value;folder.disabled=value;close.disabled=value;exportButton.disabled=value;
+    busy=value;cleanup.disabled=value;folder.disabled=value;close.disabled=value;exportButton.disabled=value;
     importButton.disabled=value||!selection;
   }
   folder.addEventListener('change',()=>{
@@ -88,20 +101,74 @@
     }catch(error){if(job===epoch)summary.textContent=error.message;}
     finally{if(job===epoch)pending(false);}
   }
-  async function exportFiles(){
+  async function exportFiles(selection){
     if(busy)return;
     const job=epoch;
     pending(true);summary.textContent='Preparing the plaintext ZIP…';
     try{
       await backend.persist();
-      const zip=await backend.download('/api/markdown-library/export');
+      const zip=await backend.download('/api/markdown-library/share',{method:'POST',data:selection});
       if(job===epoch){save(zip,'BlackBoxBrain-Markdown.zip');summary.textContent='ZIP sent to downloads.';}
     }catch(error){if(job===epoch)summary.textContent=error.message;}
     finally{if(job===epoch)pending(false);}
   }
   dialog.addEventListener('cancel',event=>{if(busy)event.preventDefault();});
   dialog.addEventListener('close',reset);
-  dialog.append(heading,notice,folder,summary,paths,importButton,exportButton,close);
+  function unusedFiles(){
+    const assets=state.markdownAssets||[],used=new Set();
+    if(!assets.length)return [];
+    const template=document.createElement('template');
+    function scan(html){
+      if(!html?.includes('data-bbb-md-link'))return;
+      template.innerHTML=html;
+      for(const link of template.content.querySelectorAll('[data-bbb-md-link]'))used.add(link.dataset.bbbMdLink);
+    }
+    function visit(n){
+      if(n.kind!=='note')return;
+      scan(n.html);
+      for(const version of n.history||[])scan(version.html);
+      BBBEditorTools.scanHistory(n.id,scan);
+    }
+    notes.forEach(visit);
+    for(const row of state.workspaceTrash||[]){
+      if(row.kind==='note')visit(row.entry);
+      if(row.kind==='folder')row.entry.notes.forEach(visit);
+    }
+    return assets.filter(a=>!used.has(a.id));
+  }
+  const cleanup=button('Review unused attachments',()=>{
+    if(busy)return;
+    const {panel,button:add,el}=BBBPlus,d=panel('Unused attachments');
+    if(BBBPlus.hasDrafts()){
+      el(d,'p','Open Manage recovery drafts to resolve pending versions before removing attachments.');return;
+    }
+    const files=unusedFiles();
+    if(!files.length){el(d,'p','No unused library files found.');return;}
+    el(d,'p','These files have no managed links in notes, their history or Trash. Check any external references and other tabs before deleting.');
+    const checks=files.map(a=>{
+      const label=el(d,'label'),box=el(label,'input');box.type='checkbox';box.value=a.id;label.append(a.path);return box;
+    });
+    add(d,'Delete selected permanently',async b=>{
+      const ids=new Set(checks.filter(c=>c.checked).map(c=>c.value));
+      if(!ids.size)throw Error('Select at least one file.');
+      if(!confirm('Permanently delete '+ids.size+' library file(s)? This cannot be undone.'))return;
+      const job=epoch;b.disabled=true;pending(true);
+      try{
+        await backend.persist();
+        if(job!==epoch||!d.open)return;
+        if(BBBPlus.hasDrafts()||unusedFiles().filter(a=>ids.has(a.id)).length!==ids.size)
+          throw Error('References changed. Review unused files again.');
+        const rollback=backend.checkpoint();
+        state.markdownAssets=state.markdownAssets.filter(a=>!ids.has(a.id));
+        try{
+          const cleaned=await BBBMapWorkspace.persistTrashPurge();
+          if(job!==epoch)return;
+          d.close();summary.textContent=ids.size+' files removed.'+(cleaned?'':' Journal cleanup could not be confirmed.');
+        }catch(error){await rollback();throw error;}
+      }finally{if(job===epoch){pending(false);b.disabled=false;}}
+    });
+  });
+  dialog.append(heading,notice,folder,summary,paths,importButton,exportButton,cleanup,button('Manage recovery drafts',()=>BBBPlus.manage()),close);
   document.body.append(dialog);
   const entry=button('Markdown Library',()=>dialog.showModal());
   entry.className='tree-row';

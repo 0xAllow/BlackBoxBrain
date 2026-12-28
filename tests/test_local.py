@@ -89,6 +89,114 @@ class Local(unittest.TestCase):
     def inspect(self,raw):
         return dict(confirm=True,token=self.request('backup/inspect',encoded(raw)).json()['token'])
 
+    def test_password_change_and_reset_preserve_draft_access(self):
+        self.prepare()
+        def draft():
+            return self.request('workspace/draft-key').json()
+        first=draft()
+        changed=self.request('auth/change-password',dict(current_password=PASSWORD,new_password=NEW)).json()
+        self.client.headers['Authorization']='Bearer '+changed['token']
+        second=draft()
+        self.assertNotEqual(first['key'],second['key'])
+        self.assertIn(first['key'],second['previous'])
+        reset=self.request('auth/recover',dict(code=changed['recovery_code'],new_password=PASSWORD)).json()
+        self.client.headers['Authorization']='Bearer '+reset['token']
+        third=draft()
+        self.assertEqual(set(third['previous']),{first['key'],second['key']})
+
+    def test_rich_library_and_portable_names(self):
+        from backend.markdown_library import ingest, archive
+        from io import BytesIO
+        from zipfile import ZipFile
+        doc=dict(id='a',kind='note',title='Example',folder='Notes',
+                 html='<p style="color:#ff0000">Important</p><pre><code>print(1)</code></pre>')
+        with ZipFile(BytesIO(archive(dict(notes=[doc])))) as z:
+            raw=z.read('Notes/Example.md')+b'<script>unwanted()</script>'
+        files=[dict(path='Example.md',data=base64.b64encode(raw).decode())]
+        entries,_,_=ingest(dict(name='Saved',files=files),{'folders':[]})
+        self.assertIn(doc['html'],entries[0]['html'])
+        with ZipFile(BytesIO(archive(dict(notes=entries)))) as z:
+            self.assertNotIn(b'unwanted',z.read('Saved/Example.md'))
+        folder='a'*75+'/'+'b'*75+'/'+'c'*72
+        docs=[dict(doc,id=str(i),folder=folder) for i in range(12)]
+        docs.append(dict(doc,title='📘'*70,folder='📗'*70))
+        with ZipFile(BytesIO(archive(dict(notes=docs)))) as z:
+            names=z.namelist()
+            self.assertEqual(len(set(names)),len(docs))
+            self.assertTrue(all(n.startswith(folder+'/') for n in names[:2]))
+            for name in names:
+                self.assertLessEqual(len(name.encode('utf-16-le')),460)
+                self.assertTrue(all(len(part.encode())<=255 for part in name.split('/')))
+
+    def test_deep_export_and_heading_boundaries(self):
+        from backend.markdown_library import ingest,archive
+        from backend.note_exports import export
+        from io import BytesIO
+        from zipfile import ZipFile
+        files=[dict(path='deep/sub/'+name,data=base64.b64encode(text).decode())
+               for name,text in [('old.md',b'[file](only.txt)'),('only.txt',b'content')]]
+        entries,_,assets=ingest(dict(name='Research',files=files),{'folders':[]})
+        entries[0]['title']='Changed'
+        with ZipFile(BytesIO(archive(dict(notes=entries,markdownAssets=assets)))) as z:
+            self.assertEqual(set(z.namelist()),{'Research/deep/sub/Changed.md','Research/deep/sub/only.txt'})
+            self.assertIn(b'(only.txt)',z.read('Research/deep/sub/Changed.md'))
+        entry=dict(title='Doc',html='<ol start="3"><li>third</li></ol><h4>A</h4><h5>B</h5><h6>C</h6>')
+        self.assertEqual(export(entry,'txt')[0].decode().split(),['3.','third','A','B','C'])
+        self.assertEqual([v for v in export(entry,'md')[0].decode().splitlines() if v],
+                         ['# Doc','3. third','#### A','##### B','###### C'])
+
+    def test_share_only_current_note_and_keep_code_indent(self):
+        self.prepare()
+        self.request('markdown-library/import',dict(revision=1,name='PrivateFolder',files=[
+            dict(path='OldName.md',data=base64.b64encode(b'Old private text').decode())]))
+        workspace=self.request('workspace').json()
+        item=workspace['data']['notes'][-1]
+        code='    first\n\tsecond\n    third  '
+        item.update(title='Public',html='<pre><code>'+code+'</code></pre>',
+                    history=[dict(at=1,html='Previous version')],pinned=True,modified=2)
+        self.request('workspace',workspace,method='PUT')
+        url='notes/'+item['id']+'/export/'
+        self.assertEqual(self.request(url+'json').json(),dict(schema='blackboxbrain.note',version=1,
+            note=dict(kind='note',title='Public',html=item['html'])))
+        self.assertEqual(self.request(url+'txt').text,code)
+        self.assertIn(code,self.request(url+'md').text)
+        self.assertEqual(self.request('workspace').json()['data']['notes'][-1],item)
+
+    def test_note_upgrade_and_folder_backup(self):
+        from io import BytesIO
+        from zipfile import ZipFile
+        self.request('workspace/draft-key',expect=401)
+        self.prepare()
+        self.assertEqual(len(base64.b64decode(self.request('workspace/draft-key').json()['key'])),32)
+        data=workspace('Shared')
+        entry=data['notes'][0]
+        entry.update(pinned=True,modified=100,history=[dict(at=99,html='private-history')],
+                     html='<ol start="4"><li>Fourth</li></ol><table><tr><td>One</td><td>Two</td></tr></table>',
+                     attachments=[dict(mime='text/html',data='SGVsbG8=')])
+        data['markdownAssets']=[dict(id='f'*24,path='Research/other.txt',data='QQ==')]
+        data['workspaceTrash'].append(dict(kind='folder',deletedAt=22,
+            entry=dict(id='folder1',title='Inbox',style={'color':'#ff9900'},notes=[
+                dict(id='child',kind='note',title='private-child',folder='Inbox',favorite=False,html='archive')])))
+        self.request('workspace',dict(revision=1,data=data),method='PUT')
+        self.request('workspace',dict(revision=1,data=data),409,method='PUT')
+        self.assertNotIn(b'private-history',self.request('notes/local/export/json').content)
+        txt=self.request('notes/local/export/txt').text
+        self.assertIn('4. Fourth',txt)
+        self.assertIn('One\tTwo',txt)
+        for full in [False,True]:
+            raw=self.request('markdown-library/share',{'ids':['local'],'all':full}).content
+            with ZipFile(BytesIO(raw)) as z:
+                self.assertEqual('Research/other.txt' in z.namelist(),full)
+                self.assertIn('Note attachments/1-Shared/1.html.txt',z.namelist())
+                self.assertNotIn(b'private-',b''.join(z.read(n) for n in z.namelist()))
+        self.request('markdown-library/share',{'ids':['child']},400)
+        archive=self.export()
+        self.save('Replacement',2)
+        self.request('backup/restore',self.inspect(archive))
+        self.assertEqual(self.request('workspace').json()['data'],data)
+        data['workspaceTrash'][-1]['entry']['notes'][0]['id']='local'
+        self.request('workspace',dict(revision=self.request('workspace').json()['revision'],data=data),400,method='PUT')
+
     def test_portable_restore_and_recovery(self):
         self.prepare()
         raw=pdf()

@@ -17,7 +17,27 @@ def validate_trash(data, active, archived, valid_ref, validate_canvas, validate_
         identifier = entry['id']
         kind = row.get('kind')
         common = {'kind', 'entry', 'deletedAt'}
-        if kind == 'note':
+        if kind == 'folder':
+            children=entry.get('notes')
+            title=entry.get('title')
+            if set(row)!=common or not isinstance(title,str) or not title or len(title)>1000 or not isinstance(children,list) or len(children)>10000:
+                raise ServiceError('Invalid archived folder.',400)
+            moved=entry.get('moved',[])
+            if not isinstance(moved,list) or len(moved)>10000 or not all(isinstance(x,str) for x in moved) or not isinstance(entry.get('destination',''),str):
+                raise ServiceError('Invalid archived folder references.',400)
+            style=entry.get('style',{})
+            import re
+            if not isinstance(style,dict) or set(style)-{'bold','color'} or type(style.get('bold',False)) is not bool or not re.fullmatch(r'#[0-9a-fA-F]{6}',str(style.get('color','#000000'))):
+                raise ServiceError('Invalid archived folder style.',400)
+            for child in children:
+                if not isinstance(child,dict) or child.get('kind')!='note' or child.get('folder')!=title:
+                    raise ServiceError('Invalid archived folder contents.',400)
+                validate_note(child)
+                cid=child['id']
+                if cid in active or cid in archived or ('note',cid) in seen:raise ServiceError('Duplicate archived note.',400)
+                seen.add(('note',cid))
+            key=('folder',identifier)
+        elif kind == 'note':
             if set(row) != common or entry.get('kind') != 'note' or identifier in active or identifier in archived:
                 raise ServiceError('Invalid note in workspace trash.', 400)
             validate_note(entry)

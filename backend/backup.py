@@ -103,7 +103,7 @@ def summarize(records):
     return {'notes':len(notes),'folders':len(workspace['folders']),'maps':len(maps),
             'map_elements':sum(len(canvas['nodes']) for canvas in canvases),
             'pdfs':len(pdfs.get('documents',[])),
-            'attachments':sum(len(entry.get('attachments',[])) for entry in notes),
+            'attachments':sum(len(entry.get('attachments',[])) for entry in notes)+len(workspace.get('markdownAssets',[])),
             'trash_items':len(workspace.get('workspaceTrash',[]))+len(workspace['ideaMap'].get('mapTrash',[]))+len(pdfs.get('trash',[]))}
 
 
