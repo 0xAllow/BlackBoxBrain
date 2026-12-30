@@ -21,3 +21,36 @@
 .auto-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 #desktop-quit{border-top:1px solid var(--border);margin-top:12px}
 @media(max-width:650px){.settings-layout>nav{overflow-x:auto}.settings-layout>nav button{flex-shrink:0}}
+
+/* Workspace shortcuts, selected text and vault summary share the current theme. */
+.bbb-shortcuts{display:flex;gap:4px;padding:4px 10px;align-items:center}
+.bbb-shortcuts button,#selection-tools button,#vault-overview button{background:transparent;color:var(--muted);border:0;border-radius:5px;padding:5px 7px;font-size:12px;min-width:0}
+.bbb-shortcuts button:first-child{flex:1;display:flex;align-items:center;justify-content:space-between;color:var(--text);background:var(--panel2)}
+.bbb-shortcuts kbd{font:11px monospace;color:var(--muted);border:1px solid var(--border);border-radius:4px;padding:1px 4px}
+#sidebar-view .folder-row .tree-icon{color:var(--accent)}
+.folder-count{margin-left:auto;font-size:11px;color:var(--muted);background:var(--panel2);padding:1px 6px;border-radius:9px}
+#sidebar-view .note-row{position:relative}
+#sidebar-view .note-row:before{content:"";position:absolute;left:15px;top:0;bottom:0;width:1px;background:var(--border)}
+#sidebar-view .note-row.selected:before{background:var(--accent);width:2px;top:4px;bottom:4px}
+#selection-tools:not([hidden]){position:fixed;z-index:42;display:flex;align-items:center;flex-wrap:wrap;max-width:calc(100vw - 12px);padding:4px;gap:2px;background:var(--panel);border:1px solid var(--border);box-shadow:var(--shadow);border-radius:9px}
+#selection-tools button{color:var(--text);min-height:28px}
+#selection-tools button:first-child{font-weight:bold}
+#selection-tools button:nth-child(2){font-style:italic}
+#selection-tools .bbb-tint:before{content:"";display:block;width:12px;height:12px;border-radius:50%;background:var(--swatch)}
+#selection-tools select{color:var(--accent);background:var(--panel2);font-size:12px;border:0;border-radius:5px;width:66px;padding:5px}
+.bbb-shortcuts button:hover,#selection-tools button:hover,#vault-overview button:hover{background:var(--hover);color:var(--text)}
+#vault-overview{display:grid;gap:7px;background:var(--panel2);padding:12px;border:1px solid var(--border);border-radius:10px;margin-bottom:16px}
+#vault-overview>div,#vault-overview>header{display:flex;gap:8px;align-items:center;justify-content:space-between;font-size:12px;color:var(--muted)}
+#vault-overview strong{color:var(--text);font-weight:500;text-align:right}
+#vault-overview header strong{font-weight:600;color:var(--accent);font-size:14px}
+#vault-overview progress{accent-color:var(--accent);height:6px;width:100%}
+.palette-item small{max-width:38%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* Center axes are solid violet. Matching edges are dashed teal. */
+.map-axis{position:absolute;z-index:3;pointer-events:none;color:#44c7b1;filter:drop-shadow(0 0 2px var(--canvas))}
+.map-axis-x{top:0;bottom:0;border-left:1px dashed currentColor}
+.map-axis-y{left:0;right:0;border-top:1px dashed currentColor}
+.map-axis.map-center{color:var(--accent);border-left-style:solid;border-top-style:solid}
+.map-axis-x.map-center{border-top:0}
+.map-axis-y.map-center{border-left:0}
+:root[data-theme="light"] .map-axis:not(.map-center){color:#087d70}

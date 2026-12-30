@@ -204,6 +204,21 @@ class AssistantTests(unittest.TestCase):
         self.save(connection('Hermes'),connection('DeepSeek',endpoint='https://[bad'),revision=2,status=400)
         self.assertFalse(self.provider.calls)
 
+    def test_selection_paragraphs_and_private_title(self):
+        data=sample()
+        data['notes'][0]['html']='<p>One</p><p>Two</p><p>Not selected</p>'
+        self.call('workspace',dict(revision=1,data=data),method='PUT')
+        self.save(connection('Kimi',streaming=False))
+        choice=dict(kind='selection',id='local',text='ne\nTw',title='Private note')
+        preview=self.review('Kimi',[choice],omit_history=True)
+        request=preview['messages'][-1]['content']
+        self.assertIn('ne\nTw',request)
+        self.assertNotIn('Private note',request)
+        self.assertNotIn('Not selected',request)
+        self.assertIn('[1] Selected text',request)
+        self.call(self.chat+'/preview',dict(prompt='Explain',configuration_id='Kimi',
+                  context=[dict(choice,text='unrelated text')]),status=409)
+
     def test_non_streaming_and_selected_text(self):
         names=[name for name in BASES if name!='Hermes']
         self.save(*(connection(name,streaming=False) for name in names))

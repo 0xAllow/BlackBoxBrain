@@ -84,7 +84,7 @@
       const result=await api.request('/api/auth/recovery-code',{method:'POST',data:{current_password:current,generate:true,confirm:true}});
       if(run!==version||!dialog.open)return;
       if(result.recovery_enabled!==true||typeof result.recovery_code!=='string')throw Error('No recovery code was returned. Check that you opened the current launcher.');
-      api.recoveryEnabled=true;setEnabled(true);
+      api.setRecoveryStatus(true);
       display(result.recovery_code,!replacing,'',replacing?'The previous code no longer unlocks this workspace. Save the replacement now.':'');
     },feedback);
   }

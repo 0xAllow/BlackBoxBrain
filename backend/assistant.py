@@ -20,7 +20,7 @@ class TextParser(HTMLParser):
     def __init__(self):super().__init__(convert_charrefs=True);self.parts=[];self.skip=0
     def handle_starttag(self,tag,attrs):
         if tag in {'script','style'}:self.skip+=1
-        if tag in {'p','div','br','li','pre','blockquote','h1','h2','h3','h4'}:self.parts.append('\n\n')
+        if tag in {'p','div','br','li','pre','blockquote','h1','h2','h3','h4','h5','h6','td','th','tr'}:self.parts.append('\n\n')
     def handle_endtag(self,tag):
         if tag in {'script','style'}:self.skip=max(0,self.skip-1)
     def handle_data(self,data):
@@ -108,7 +108,7 @@ class Assistant:
                     selected=choice.get('text')
                     if not isinstance(selected,str) or not selected.strip() or len(selected)>12000:raise ServiceError('Select up to 12,000 characters in the current note.',400)
                     if ' '.join(selected.split()) not in ' '.join(text.split()):raise ServiceError('Selected text changed. Select it again before sending.',409)
-                    text=selected;title+=' · selection'
+                    text=selected;title='Selected text'
             elif kind=='page':
                 from . import pdf_library as pdf
                 if set(choice)!={'kind','id'} or not re.fullmatch(r'[a-f0-9]{64}:[1-9][0-9]{0,5}',identifier):

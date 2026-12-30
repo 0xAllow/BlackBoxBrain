@@ -42,7 +42,17 @@
   renderTabs=function(){sourceTabs();const el=document.querySelector('[data-tab="module-pdf"] .tab-icon');if(el)el.innerHTML=icon('scan');BBBEnglish.apply($('#tabs'));};
   paletteItems=function(){
     const query=$('#palette-query').value.toLocaleLowerCase().trim();
-    return [...commands.map(c=>({...c,name:t(c.name),section:'COMMANDS'})),...notes.map(n=>({name:n.title,icon:n.kind==='canvas'?'shapes':'note',section:'NOTE',run:()=>navigate(n.id)}))].filter(item=>item.name.toLocaleLowerCase().includes(query));
+    const items=commands.filter(c=>!c.when||c.when()).map(c=>({...c,name:t(c.name),section:'COMMANDS'}))
+      .filter(c=>(c.name+' '+(c.keywords||'')).toLocaleLowerCase().includes(query));
+    for(const n of notes){
+      if(!(n.title+' '+n.folder).toLocaleLowerCase().includes(query))continue;
+      if(items.length>=100){items.truncated=true;break;}
+      items.push({name:n.title,icon:n.kind==='canvas'?'shapes':'note',section:n.kind==='canvas'?'Map':n.folder,
+        run:()=>{state.collapsed.delete(n.folder);navigate(n.id);}});
+    }
+    if(query)items.push({name:'Search note text and PDFs for “'+query+'”',icon:'search',section:'Search',
+      run:()=>{state.search=query;setView('search');}});
+    return items;
   };
 
   function highlightNote(){

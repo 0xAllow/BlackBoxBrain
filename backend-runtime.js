@@ -156,6 +156,36 @@
       state.selectedNode=card.id;renderNodes();renderRight();
       return true;
     },
+    savedSubmap(id){
+      if(!authenticated||!saved)return null;
+      return JSON.parse(saved).notes.find(n=>n.id===id&&n.mapCanvas);
+    },
+    async saveDraftMap(id,title,nodes,edges){
+      const epoch=generation;
+      const entry=this.createSubmap(title,nodes,edges,id);
+      try{
+        await flush();
+        if(generation!==epoch||!authenticated)return false;
+      }catch(error){
+        // No navigation or independent autosave of an unconfirmed map.
+        const index=notes.indexOf(entry);
+        if(index!==-1)notes.splice(index,1);
+        throw error;
+      }
+      state.collapsed.delete(entry.folder);navigate(id);return true;
+    },
+    createSubmap(title,nodes=[],edges=[],draftId=null){
+      const main=mainMap();
+      if(!authenticated||!main)throw Error('Unlock the workspace first.');
+      if(!title||title.length>1000||notes.length>=10000)throw Error('The sub-map name or workspace is too large.');
+      const id=draftId||uid();
+      if(note(id))throw Error('This map already exists. Reopen recovery drafts.');
+      const entry={id,title,folder:main.folder,kind:'canvas',favorite:false,mapParent:main.id,mapCanvas:{...blankCanvas(),nodes,edges}};
+      if(nodes.length)checkCapacity({...view(),notes:[...notes,entry]},'Sub-map');
+      notes.push(entry);
+      if(draftId)return entry;
+      state.collapsed.delete(main.folder);navigate(id);
+    },
     versions(id){return authenticated?mapVersions.filter(item=>item.mapId===id).map(item=>structuredClone(item)):[];},
     async restoreVersion(mapId,version,expectedCanvas){
       if(!authenticated||state.active!==mapId)return false;
@@ -239,12 +269,8 @@
     if(!main||state.active!==main.id)return;
     const title=window.prompt('Name your new sub-map:')?.trim();
     if(!title)return;
-    if(title.length>1000||notes.length>=10000){window.alert('The sub-map name or workspace is too large.');return;}
-    const id=uid();
-    notes.push({id,title,folder:main.folder,kind:'canvas',favorite:false,mapParent:main.id,mapCanvas:blankCanvas()});
-    state.collapsed.delete(main.folder);
-    navigate(id);
-    void flush().catch(()=>{});
+    try{BBBMapWorkspace.createSubmap(title);void flush().catch(()=>{});}
+    catch(error){window.alert(error.message);}
   },{capture:true});
   for(const name of ['renderRight','renderNodes','syncStage']){const original=window[name];window[name]=function(...args){const result=original(...args);queueMicrotask(changed);return result;};}
   // CSP is backed by a DOM allowlist when loading rich-text notes.
@@ -295,6 +321,36 @@
       if(authenticated){app.inert=false;alert('Quit cancelled. '+error.message);}
     }finally{quitting=false;}
   }
+  // On-demand snapshot. No provider calls or manual download tracking.
+  const overview=document.createElement('section');
+  overview.id='vault-overview';
+  $('#security-panel h3').after(overview);
+  let checkId=0;
+  async function overviewStatus(){
+    if(!authenticated||!dialog.open)return;
+    const id=++checkId;
+    overview.innerHTML='<header><strong>Security &amp; Storage</strong><button class="find-button" type="button">Refresh</button></header>';
+    overview.querySelector('button').onclick=overviewStatus;
+    function row(name,value){
+      const label=document.createElement('div'),detail=document.createElement('strong');
+      label.textContent=name;detail.textContent=value;label.append(detail);overview.append(label);return detail;
+    }
+    const json=JSON.stringify(view());
+    const size=new Blob([json]).size/1048576;
+    row('Vault','Encrypted locally');
+    row('Recovery code',api.recoveryEnabled?'Enabled':'Not enabled').id='overview-recovery';
+    row('Workspace JSON',size.toFixed(2)+' MiB · 30 MiB import budget');
+    const bar=document.createElement('progress');bar.max=30;bar.value=size;bar.setAttribute('aria-label','Workspace size relative to import budget');overview.append(bar);
+    row('Changes',saving?'Saving…':json===saved?'Saved':'Pending save');
+    const backup=row('Automatic backup','Checking…'),models=row('AI connections','Checking…');
+    const [a,m]=await Promise.allSettled([api.request('/api/backup/automatic'),api.request('/api/ai/configurations')]);
+    if(id!==checkId||!authenticated)return;
+    const info=a.value;
+    backup.textContent=!info?'Unavailable':(info.failed?'Failed':info.enabled?'On':'Off')+(info.last?' · Last verified '+new Date(info.last*1000).toLocaleString():' · No verified time');
+    models.textContent=m.value?[...new Set(m.value.configs.map(c=>c.kind))].join(' + ')||'None configured':'Unavailable';
+  }
+  dialog.addEventListener('click',e=>{if(e.target.closest('[data-settings-tab="security"]'))queueMicrotask(overviewStatus);});
+  dialog.addEventListener('close',()=>{checkId++;overview.replaceChildren();});
   function showBackups(){
     if(!dialog.open)$('[data-ui="settings"]').click();
     $('[data-settings-tab="backup"]').click();
@@ -431,8 +487,11 @@
     showVaultIdentity(result.vault_identity);
     setRecoveryStatus(result.recovery_enabled);
   }).catch(()=>{$('#login-message').textContent='Start the BlackBoxBrain launcher and use the exact address it shows. Do not open index.html directly.';});
+  api.setRecoveryStatus=setRecoveryStatus;
   function setRecoveryStatus(enabled){
     api.recoveryEnabled=enabled===true;
+    const value=$('#overview-recovery');
+    if(value)value.textContent=api.recoveryEnabled?'Enabled':'Not enabled';
     window.BBBPasswordRecovery?.setEnabled(api.recoveryEnabled,api.workspaceInitialized,api.recoverySetupSupported);
   }
   async function finishLogin(session){

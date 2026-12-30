@@ -59,6 +59,17 @@ Organize notes, images and code in folders. Search notes alongside saved PDF pag
 
 The service listens on `127.0.0.1`. BlackBoxBrain uses Argon2id for password-based key derivation and AES-GCM to protect stored content in SQLite. An installation key is kept separately from the database, using Windows DPAPI or a private file under your Linux user profile. Protect your operating system account and lock the vault when you leave your desk.
 
+## Workspace shortcuts
+
+- Press **Ctrl+K** or choose **Commands** to find notes by title or folder, search note text and PDFs, create sub-maps, import or export, open backups, or lock the vault. When more than 100 matches exist, the palette shows the first 100 and prompts you to refine the search.
+- Use **Collapse** or **Expand** above Explorer. A new note automatically expands its folder. Folder counts include notes only. The accent line marks the active item.
+- Select note text for bold, italic, links, colors and AI actions. **Read** mode keeps the AI menu available without formatting controls.
+- **Settings → Security → Security & Storage** shows recovery status, changes, configured AI connection types and the last verified automatic backup reported by the scheduler. Recovery status updates after activation. Use **Refresh** for a new snapshot. The size estimate measures workspace JSON against the import budget, not disk usage. Manual backup downloads are not tracked here.
+
+### Align shapes in Idea Map
+
+Press and hold a shape to see its existing alignment. Drag to align centers (solid violet) or matching edges (dashed teal) within four screen pixels. You can align opposite edges too, such as the right edge of one card with the left edge of another. Resize to align right and bottom edges. Only the pointer that begins a drag controls it. Hold **Alt** while moving for free placement. Guides disappear on release and are excluded from exports. This works on both the main map and sub-maps.
+
 ## Notes and folders
 
 - Select **Read** to follow a web link with one click. In **Edit**, use **Ctrl+click** to open it or click to review the address, copy, edit or remove it. **Links** filters destinations and groups duplicates without contacting the websites.
@@ -70,7 +81,7 @@ BlackBoxBrain rich Markdown files preserve supported colors and code blocks when
 
 ### Saving and recovery
 
-Wait for the encrypted save confirmation before quitting. Use one editing tab per vault. If a save fails, keep the tab open. When available, BlackBoxBrain encrypts changed note titles and bodies in tab storage and offers to recover them as separate notes on the next unlock in that tab. Up to five encrypted snapshots are kept per vault in the same tab. Use **Markdown Library > Manage recovery drafts** to preview and restore selected versions within the 30 MiB save budget. Unselected versions remain encrypted in this tab. Discard an unreadable snapshot only if you accept losing all versions in it. At capacity, new snapshots are refused to preserve earlier drafts. Browser storage limits, an expired session or closing the tab can prevent recovery. Maps, attachments and folder operations are outside this fallback. Pending encrypted versions in the same tab can still be opened after changing or resetting the password on the same vault. Keep that tab open until you have saved your recovered notes.
+Wait for the encrypted save confirmation before quitting. Use one editing tab per vault. If a save fails, keep the tab open. When available, BlackBoxBrain encrypts changed note titles and bodies in tab storage and offers to recover them as separate notes on the next unlock in that tab. Up to five encrypted snapshots are kept per vault in the same tab. Use **Markdown Library > Manage recovery drafts** to preview and restore selected versions within the 30 MiB save budget. Unselected versions remain encrypted in this tab. Discard an unreadable snapshot only if you accept losing all versions in it. At capacity, new snapshots are refused to preserve earlier drafts. Browser storage limits, an expired session or closing the tab can prevent recovery. General map edits, attachments and folder operations are outside this fallback. AI map outlines have a separate recovery path described below. Pending encrypted versions in the same tab can still be opened after changing or resetting the password on the same vault. Keep that tab open until you have saved your recovered notes.
 
 Note history keeps up to five earlier bodies, sampled at most once per minute for bodies up to 150,000 characters. Earlier text may remain in history and encrypted backups after edits. History is excluded from single-note exports.
 
@@ -107,6 +118,10 @@ The importer runs locally. It keeps supported inline text and background colors,
 Single-note JSON exports include the current title, note type and HTML body. The original Markdown source, folder, attachments and version history are excluded. Review older exports before sharing them. JSON imports the note body only. The destination keeps its title, folder and identity. Attachments and other workspace records are excluded. Use a vault backup to transfer the complete workspace.
 
 ## AI Assistant
+
+Select up to 6,000 characters in a note and choose **AI ✦** to ask a question, summarize, explain, translate, improve writing or generate an idea map. The assistant prepares a draft in an empty conversation. Selections over 6,000 Unicode code points are blocked instead of being shortened, including in manual context selection. Only the selection is attached by default, with a generic source label in place of the note title. Expand **Context** to inspect it. Review the destination, request and excerpts before confirming a send.
+
+For a map, choose **Create sub-map** on the response. Edit the topic and up to 12 branches before saving. Use one line per branch, with an optional colon and space before the details. This creates a separate editable map under Idea Map. The preview stays open until saving succeeds. If saving fails, use **Retry save**. When tab storage is available, the submitted outline is encrypted before saving and offered again after unlocking in the same tab, or through **Markdown Library → Manage recovery drafts**. If a recovered outline differs from a map with the same ID, you can save it as a separate sub-map. Changes made after a failed attempt are included on the next retry. Keep the tab open until saving succeeds.
 
 ![An example conversation using a selected field note, a local Ollama connection and a numbered citation](docs/images/blackboxbrain-03-ai-assistant.png)
 

@@ -440,7 +440,7 @@ def create_app(config=None,*,router=None,clock=time.time,vault_identity=None):
         result={**data,'notes':data['notes']+added,'folders':data['folders']+folders,'markdownAssets':combined}
         validate_assets(combined)
         validate_workspace(result)
-        if len(json.dumps(result,ensure_ascii=True).encode())>30*1024*1024:raise ServiceError('The workspace would exceed its size limit.',413)
+        if len(json.dumps(result,ensure_ascii=False,separators=(',',':'),allow_nan=False).encode('utf-8'))>30*1024*1024:raise ServiceError('The workspace would exceed its size limit.',413)
         revision=store.write('workspace',session.key,result,expected)
         return {'revision':revision,'notes':added,'folders':folders,'assets':assets}
 

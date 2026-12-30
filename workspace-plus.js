@@ -113,7 +113,12 @@ window.BBBPlus=(()=>{
  }
  const sidebar=renderSidebar;
  renderSidebar=function(){
-   sidebar();if(state.view!=='files')return;
+   sidebar();
+   fold.hidden=state.view!=='files';
+   if(fold.hidden)return;
+   fold.textContent=folders.some(f=>!state.collapsed.has(f))?'Collapse':'Expand';
+   fold.title=fold.textContent+' all folders';
+   fold.setAttribute('aria-label',fold.title);
    const pinned=new Set(notes.filter(n=>n.pinned).map(n=>n.id));
    for(const row of [...document.querySelectorAll('#sidebar-view [data-id]')].reverse()){
      if(!pinned.has(row.dataset.id))continue;
@@ -245,6 +250,94 @@ window.BBBPlus=(()=>{
      if(valid(text))document.execCommand('insertText',false,text);
    }
  },true);
+ // Keep command handlers on the same paths as their regular buttons.
+ const click=selector=>()=>q(selector)?.click();
+ const settings=tab=>()=>{
+   if(!q('#settings-dialog').open)click('[data-ui="settings"]')();
+   click('[data-settings-tab="'+tab+'"]')();
+ };
+ const inNote=()=>!!editor();
+ commands.push(
+   {name:'Ask AI Assistant',icon:'spark',run:()=>BBBAssistant.open()},
+   {name:'New sub-map',icon:'shapes',keywords:'create idea map',run:()=>{navigate(BBBMapWorkspace.mainMap().id);click('[data-new-submap]')();}},
+   {name:'Markdown Library',icon:'folder',keywords:'import export zip recovery',run:click('#library-open')},
+   {name:'Import into current note',icon:'upload',when:inNote,run:click('#note-import-button')},
+   {name:'Export current note',icon:'save',when:inNote,run:()=>{q('[data-note-panel=document]').open=true;if(q('#note-export-menu').hidden)click('#note-export-button')();}},
+   {name:'PDF workspace',icon:'scan',run:()=>navigate('module-pdf')},
+   {name:'Open Trash',icon:'trash',keywords:'restore deleted',run:click('#workspace-trash-open')},
+   {name:'Backup & Restore',icon:'save',keywords:'create backup',run:settings('backup')},
+   {name:'Security & Storage',icon:'lock',keywords:'password recovery',run:settings('security')},
+   {name:'Lock vault',icon:'lock',run:click('[data-ui="lock"]')}
+ );
+ const shortcuts=el(q('#app'),'div');shortcuts.className='bbb-shortcuts';
+ q('#library-open').before(shortcuts);
+ const launch=button(shortcuts,'Commands',openPalette);
+ el(launch,'kbd','Ctrl K');
+ const fold=button(shortcuts,'Collapse',()=>{
+   const collapse=folders.some(f=>!state.collapsed.has(f));
+   for(const f of folders)collapse?state.collapsed.add(f):state.collapsed.delete(f);
+   setView('files');
+ });
+ const tools=el(q('#app'),'div');tools.id='selection-tools';tools.hidden=true;
+ tools.setAttribute('role','group');tools.setAttribute('aria-label','Selected text actions');
+ let range=null,frame=0;
+ function dismiss(){tools.hidden=true;range=null;cancelAnimationFrame(frame);}
+ function position(){
+   const s=getSelection(),ed=editor();
+   if(!ed||q('#app').inert||!s||!s.rangeCount||s.isCollapsed||!ed.contains(s.anchorNode)||!ed.contains(s.focusNode)
+      ||q('dialog[open]')||!q('#palette').classList.contains('hidden'))return dismiss();
+   range=s.getRangeAt(0).cloneRange();
+   const r=range.getBoundingClientRect();
+   if(r.bottom<0||r.top>innerHeight)return dismiss();
+   tools.hidden=false;
+   for(const item of tools.querySelectorAll('button'))item.hidden=!ed.isContentEditable;
+   tools.style.left=Math.max(6,Math.min(innerWidth-tools.offsetWidth-6,(r.left+r.right-tools.offsetWidth)/2))+'px';
+   tools.style.top=Math.max(6,r.top>tools.offsetHeight+10?r.top-tools.offsetHeight-7:Math.min(innerHeight-tools.offsetHeight-6,r.bottom+7))+'px';
+ }
+ function refresh(){cancelAnimationFrame(frame);frame=requestAnimationFrame(position);}
+ tools.onmousedown=e=>{if(e.target.closest('button'))e.preventDefault();};
+ function tool(label,title,run){
+   const b=button(tools,label,()=>{
+     const ed=editor();
+     if(!ed?.isContentEditable||!range||!ed.contains(range.commonAncestorContainer))return dismiss();
+     const saved=range.cloneRange(),s=getSelection();ed.focus();s.removeAllRanges();s.addRange(saved);
+     run();BBBEditorTools.commit();refresh();
+   });
+   b.title=title;b.setAttribute('aria-label',title);
+ }
+ tool('B','Bold',()=>format('bold'));tool('I','Italic',()=>format('italic'));
+ tool('Link','Insert link',insertLink);
+ for(const color of ['#a88bfa','#22c55e','#ef4444']){
+   tool('','Text color '+color,()=>BBBColors.applyRange(color,range));
+   tools.lastChild.classList.add('bbb-tint');tools.lastChild.style.setProperty('--swatch',color);
+ }
+ // Range.toString() concatenates paragraphs. Match the assistant's block boundaries.
+ function fitsSelection(text){
+   if(text.length<=6000)return true;
+   return text.length<=12000&&Array.from(text).length<=6000;
+ }
+ function selectionText(selectedRange){
+   const fragment=selectedRange.cloneContents();
+   for(const block of fragment.querySelectorAll('p,div,br,li,pre,blockquote,h1,h2,h3,h4,h5,h6,td,th,tr')){
+     block.before(document.createTextNode('\n'));
+   }
+   return fragment.textContent.trim();
+ }
+ const ai=el(tools,'select');ai.setAttribute('aria-label','AI action for selection');
+ for(const name of ['AI ✦','Ask AI','Summarize','Explain','Translate','Improve Writing','Generate idea map'])el(ai,'option',name);
+ ai.options[0].disabled=true;
+ ai.onchange=()=>{
+   const action=ai.value;ai.selectedIndex=0;
+   if(!range||!editor()?.contains(range.commonAncestorContainer))return dismiss();
+   const text=selectionText(range);if(!fitsSelection(text)){alert('Select up to 6,000 characters for AI.');return;}dismiss();getSelection().removeAllRanges();
+   if(text.trim())void BBBAssistant.fromSelection(state.active,text,action).catch(e=>{if(!q('#app').inert)alert(e.message);});
+ };
+ document.addEventListener('selectionchange',()=>{if(!tools.contains(document.activeElement))refresh();});
+ document.addEventListener('pointerdown',e=>{if(!tools.contains(e.target))dismiss();},true);
+ document.addEventListener('pointerup',e=>{if(editor()?.contains(e.target))refresh();});
+ document.addEventListener('keydown',e=>{if(e.key==='Escape'||(e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k')dismiss();},true);
+ document.addEventListener('scroll',e=>{if(!tools.hidden&&!tools.contains(e.target))dismiss();},true);
+ window.addEventListener('resize',dismiss);
  // Only retain encrypted, changed note bodies in this tab after a failed write.
  let key=null,slot='',epoch=0;
  const encode=bytes=>{let s='';for(let i=0;i<bytes.length;i+=8192)s+=String.fromCharCode(...bytes.subarray(i,i+8192));return btoa(s);};
@@ -310,8 +403,61 @@ window.BBBPlus=(()=>{
      }
    }
  }
+ // Keep pending AI outlines separate from the five note snapshots.
+ const mapAAD=new TextEncoder().encode('BlackBoxBrain AI outline v1');
+ async function protectMap(id,text,previous){
+   if(!key)return null;
+   const current=epoch,iv=crypto.getRandomValues(new Uint8Array(12)),name=slot+'-map-'+id;
+   try{
+     const bytes=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:mapAAD},key,new TextEncoder().encode(JSON.stringify({id,text})));
+     if(epoch!==current)return null;
+     const value=encode(iv)+encode(new Uint8Array(bytes));
+     sessionStorage.setItem(name,value);
+     if(previous&&previous.name!==name)previous.remove();
+     return mapCopy(name,value);
+   }catch{return null;}
+ }
+ function mapCopy(name,value){
+   return {name,remove(){try{if(sessionStorage.getItem(name)===value)sessionStorage.removeItem(name);}catch{}}};
+ }
+ function matchesOutline(map,text){
+   if(!map?.mapCanvas)return false;
+   const [title,...branches]=text.split('\n'),{nodes,edges}=map.mapCanvas;
+   const root=nodes[0];
+   if(!root||map.title!==title||root.title!==title||root.body!==''||
+      branches.length!==nodes.length-1||edges.length!==branches.length)return false;
+   const children=new Set(edges.filter(e=>e.from===root.id).map(e=>e.to));
+   return branches.every((line,i)=>{
+     const n=nodes[i+1],colon=line.indexOf(': ');
+     return children.has(n.id)&&n.title===(colon>0?line.slice(0,colon):line)&&
+       n.body===(colon>0?line.slice(colon+2):'');
+   });
+ }
+ async function mapDrafts(current,broken){
+   const maps=[];
+   for(const {secret,base} of [{secret:key,base:slot},...legacy]){
+     for(const name of Object.keys(sessionStorage).filter(s=>s.startsWith(base+'-map-'))){
+       const value=sessionStorage.getItem(name);
+       try{
+         const bytes=await crypto.subtle.decrypt({name:'AES-GCM',iv:decode(value.slice(0,16)),additionalData:mapAAD},secret,decode(value.slice(16)));
+         if(epoch!==current)return [];
+         const {id,text}=JSON.parse(new TextDecoder().decode(bytes));
+         if(name!==base+'-map-'+id||typeof text!=='string')throw Error();
+         const copy=mapCopy(name,value);
+         const existing=note(id);
+         if(matchesOutline(existing,text)&&matchesOutline(BBBMapWorkspace.savedSubmap(id),text)){
+           copy.remove();continue;
+         }
+         const conflict=!!existing||!!BBBMapWorkspace.getRootCanvas()?.mapTrash?.some(row=>row.entry.id===id);
+         maps.push({id:conflict?uid():id,text,copy,conflict});
+       }catch{broken.push({name,value});}
+     }
+   }
+   return maps;
+ }
  async function manage(auto=false){
    const current=epoch,groups=[],unique=new Map(),broken=[];
+   let committed;
    if(!key)return;
    for(const {secret,base} of [{secret:key,base:slot},...legacy])for(const name of slots(base)){
      const value=sessionStorage.getItem(name);if(!value)continue;
@@ -323,18 +469,40 @@ window.BBBPlus=(()=>{
      if(epoch!==current)return;
      const entries=[];
      for(const n of draft){
-       if(same(note(n.id),n))continue;
+       // A failed save can leave the editor identical to the only recovery copy.
+       if(same(note(n.id),n)){
+         if(!committed){
+           committed=new Map();
+           try{
+             const result=await api.request('/api/workspace');
+             if(epoch!==current)return;
+             for(const item of result.data?.notes||[])if(item.kind==='note')committed.set(item.id,item);
+           }catch{if(epoch!==current)return;} // Keep drafts when storage cannot be checked.
+         }
+         if(same(committed.get(n.id),n)&&same(note(n.id),n))continue;
+       }
        const fingerprint=JSON.stringify([n.id,n.title,n.html]);
        if(!unique.has(fingerprint))unique.set(fingerprint,{source:n});
        entries.push(unique.get(fingerprint));
      }
      if(entries.length)groups.push({name,value,secret,entries});
-     else sessionStorage.removeItem(name);
+     else if(sessionStorage.getItem(name)===value){sessionStorage.removeItem(name);tracked.delete(name);}
    }
-   if(epoch!==current||auto&&!unique.size&&!broken.length)return;
+   if(epoch!==current)return;
+   const maps=await mapDrafts(current,broken);
+   if(epoch!==current||auto&&!unique.size&&!broken.length&&!maps.length)return;
    const d=panel('Manage recovery drafts'),status=el(d,'p','');
    status.setAttribute('role','status');
-   if(!unique.size&&!broken.length)status.textContent='No pending versions in this tab.';
+   for(const draft of maps){
+     const row=el(d,'section');
+     el(row,'p','AI sub-map · '+draft.text.split('\n')[0]);
+     if(draft.conflict)el(row,'p','This ID is already in use. Saving creates a separate sub-map.');
+     button(row,'Review sub-map',()=>{d.close();BBBAssistant.reviewMap(null,draft);});
+     button(row,'Discard sub-map draft',()=>{
+       if(confirm('Permanently discard this unsaved outline?')){draft.copy.remove();row.remove();}
+     });
+   }
+   if(!unique.size&&!broken.length&&!maps.length)status.textContent='No pending versions in this tab.';
    for(const {name,value} of broken){
      const row=el(d,'section');
      el(row,'p','Unreadable recovery snapshot. It may contain several notes.');
@@ -400,8 +568,8 @@ window.BBBPlus=(()=>{
    catch{if(epoch===current)q('#status-right').textContent='Tab recovery unavailable. Check that edits save before leaving.';}
  }
  function clear(){
-   epoch++;key=null;legacy=[];slot='';tracked.clear();reading=false;recent.length=colors.length=0;clearTimeout(statsTimer);
+   endDrag();dismiss();epoch++;key=null;legacy=[];slot='';tracked.clear();reading=false;recent.length=colors.length=0;clearTimeout(statsTimer);
    document.querySelectorAll('dialog.bbb-plus').forEach(d=>{d.close();d.remove();});
  }
- return {manage,valid,actions,palette,restoreFolder,record,rename,clear,refreshKeys,hasDrafts,unlock,protect,saved,panel,button,el};
+ return {fitsSelection,protectMap,selectionText,manage,valid,actions,palette,restoreFolder,record,rename,clear,refreshKeys,hasDrafts,unlock,protect,saved,panel,button,el};
 })();

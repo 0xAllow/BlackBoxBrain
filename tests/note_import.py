@@ -11,6 +11,28 @@ def check(page, origin, password):
     page.locator('[data-action=new-note]:visible').first.click()
     editor = page.locator('#note-editor')
     editor.fill('Keep this.')
+    expect(page.locator('.folder-count').first).to_be_visible()
+    page.locator('.bbb-shortcuts button').last.click()
+    expect(page.locator('#sidebar-view .note-row')).to_have_count(0)
+    page.locator('.bbb-shortcuts button').last.click()
+    expect(page.locator('#sidebar-view .note-row').first).to_be_visible()
+    page.keyboard.press('Control+k')
+    page.locator('#palette-query').fill('Security & Storage')
+    page.locator('#palette-query').press('Enter')
+    expect(page.locator('#vault-overview')).to_contain_text('Workspace JSON')
+    page.keyboard.press('Escape')
+    editor.focus()
+    editor.evaluate('''ed=>{
+        const text=document.createTreeWalker(ed,NodeFilter.SHOW_TEXT).nextNode();
+        const range=document.createRange();range.setStart(text,0);range.setEnd(text,4);
+        const sel=getSelection();sel.removeAllRanges();sel.addRange(range);
+    }''')
+    page.locator('#selection-tools select').select_option(label='Explain')
+    expect(page.locator('#ai-prompt')).to_have_value('Explain this context in plain English, with an example.')
+    page.locator('.ai-context summary').click()
+    expect(page.locator('.ai-context-body pre')).to_have_text('Keep')
+    page.locator('[data-ai-action=close]').click()
+    editor.focus()
     editor.press('End')
     page.locator('[data-note-panel=document] summary').click()
     start = page.locator('#note-import-button')

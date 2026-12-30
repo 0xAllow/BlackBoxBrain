@@ -74,7 +74,7 @@
         invalidate();redactions.value='';target.textContent='';ok.onclick=refreshButton.onclick=localButton.onclick=redactions.oninput=history.onchange=null;
         resolve(result);
       },{once:true});
-      redactions.value='';history.checked=!selected.has('No Context');review.returnValue='cancel';
+      redactions.value='';history.checked=!selected.has('No Context')&&!selectedText?.fixed;review.returnValue='cancel';
       redactions.oninput=history.onchange=changed;refreshButton.onclick=()=>void refresh();
       localButton.onclick=()=>{attemptMode='Local';if(!modelConfigs.some(c=>c.id===configuration&&c.kind==='Local'&&c.protocol!=='hermes')){configuration=null;reasoning=undefined;}void refresh();};
       ok.onclick=()=>{if(token)review.close('send');};
@@ -154,7 +154,9 @@
   picker.addEventListener('close',clearSearch);
   scope.onchange=()=>{query.value='';query.placeholder=scope.value==='Saved PDFs'?'Search page text':'Search text or title';lookupSources();};
   query.oninput=lookupSources;
+  const sourceSize=s=>s.kind==='selection'?Array.from(s.text).length:s.text.length;
   function candidates(){
+    if(selectionIssue())return [];
     const sources=new Map(),add=source=>{if(source.text)sources.set(source.key,source);};
     const noteSource=n=>({key:'note:'+n.id,kind:'note',id:n.id,title:n.title,text:plain(n.html)});
     const current=note(state.active);
@@ -166,7 +168,7 @@
       if(match&&entry.kind==='note'){const src=noteSource(match);add({...src,text:src.text||' '});}
       else add(match||{...entry,text:' '});
     }
-    if(selected.has('Selected Text')&&selectedText&&notes.some(n=>n.id===selectedText.id))add({...selectedText,key:'note:'+selectedText.id,kind:'selection',title:t(note(selectedText.id)?.title)+' · selection'});
+    if(selected.has('Selected Text')&&selectedText&&notes.some(n=>n.id===selectedText.id))add({...selectedText,key:'note:'+selectedText.id,kind:'selection',title:'Selected text'});
     if(selected.has('PDF Extracted Text')&&pdf)add({...pdf,key:'document:pdf',id:'pdf',kind:'pdf'});
     if(selected.has('Idea Map')){
       const submap=current?.kind==='canvas'&&current.mapParent&&current.mapCanvas?current:null;
@@ -174,14 +176,38 @@
     }
     return [...sources.values()];
   }
+  const selectionWarning='Selection exceeds 6,000 characters. Select less text or uncheck Selected Text.';
+  const missingSelection='Select text in the current note or uncheck Selected Text to use other sources.';
+  function selectionIssue(){
+    if(!selected.has('Selected Text'))return '';
+    if(selectedText?.tooLong)return selectionWarning;
+    if(!selectedText?.text?.trim()||selectedText.id!==state.active||note(state.active)?.kind!=='note')return missingSelection;
+    return '';
+  }
   function contextSnapshot(){return candidates().filter(source=>!excluded.has(source.key));}
   function renderContext(){
-    const all=candidates(),included=all.filter(s=>!excluded.has(s.key)),count=included.reduce((sum,s)=>sum+(s.kind==='page'?0:s.text.length),0);
+    const all=candidates(),included=all.filter(s=>!excluded.has(s.key)),count=included.reduce((sum,s)=>sum+(s.kind==='page'?0:sourceSize(s)),0);
     q('#ai-context-summary').textContent=included.length?included.map(source=>source.title).join(' · '):selected.has('No Context')?'No Context · message only':'No sources available · review selection';
     q('#ai-context-size').textContent=`${included.length} ${included.length===1?'source':'sources'} · ${included.some(s=>s.kind==='page')?'review page text':count.toLocaleString('en-US')+' chars'}`;
+    const issue=selectionIssue();
+    if(issue){
+      q('#ai-context-summary').textContent=issue;
+      q('#ai-context-size').textContent=issue===selectionWarning?'Over 6,000 characters':'Selection required';
+    }
+    if([selectionWarning,missingSelection].includes(q('#ai-feedback').textContent))feedback(issue);
     if(!q('.ai-context').open)return;
     const focused=document.activeElement,focusKey=focused?.dataset.aiContext,focusSource=focused?.dataset.aiSource;
-    q('.ai-context-body').innerHTML=`<button class="find-button ai-add-sources" type="button" data-ai-action="sources">+ Add notes, maps or PDF pages</button><div class="ai-context-types">${contextTypes.map(name=>`<label><input type="checkbox" data-ai-context="${name}" ${selected.has(name)?'checked':''}>${name}</label>`).join('')}</div><p class="ai-hint">Only checked sources are attached. A text selection replaces that note's full text. Cloud requests require your explicit authorization for each turn.</p><div class="ai-source-list">${all.length?all.map(source=>`<label><span><input type="checkbox" data-ai-source="${esc(source.key)}" ${excluded.has(source.key)?'':'checked'} aria-label="Include ${esc(source.title)}"><b>${esc(source.title)}</b></span><small>${source.kind==='page'?'Saved page':source.text.length.toLocaleString('en-US')+' chars'}</small></label>`).join(''):'<p class="ai-empty-context">Choose a note, select text in its editor, or extract a PDF. No Context sends only your message.</p>'}</div><div class="ai-budget"><progress value="${count}" max="16000" aria-label="Context preview size"></progress><span>${count.toLocaleString('en-US')} / 16,000 excerpt characters</span></div><p class="ai-hint">${count>16000?'The backend selects relevant excerpts from every included source; narrow the selection for full-document coverage. ':''}Saved pages and card links are added at review. Estimate before review: ≈ ${Math.ceil(count/4).toLocaleString('en-US')} tokens (rough characters ÷ 4 heuristic, not a model tokenizer or billed usage). Actual usage comes only from provider responses. The backend deduplicates selected context and bounds history.</p>`;
+    q('.ai-context-body').innerHTML=`<button class="find-button ai-add-sources" type="button" data-ai-action="sources">+ Add notes, maps or PDF pages</button><div class="ai-context-types">${contextTypes.map(name=>`<label><input type="checkbox" data-ai-context="${name}" ${selected.has(name)?'checked':''}>${name}</label>`).join('')}</div><p class="ai-hint">Only checked sources are attached. A text selection replaces that note's full text. Cloud requests require your explicit authorization for each turn.</p><div class="ai-source-list">${all.length?all.map(source=>`<label><span><input type="checkbox" data-ai-source="${esc(source.key)}" ${excluded.has(source.key)?'':'checked'} aria-label="Include ${esc(source.title)}"><b>${esc(source.title)}</b></span><small>${source.kind==='page'?'Saved page':sourceSize(source).toLocaleString('en-US')+' chars'}</small></label>`).join(''):'<p class="ai-empty-context">Choose a note, select text in its editor, or extract a PDF. No Context sends only your message.</p>'}</div><div class="ai-budget"><progress value="${count}" max="16000" aria-label="Context preview size"></progress><span>${count.toLocaleString('en-US')} / 16,000 excerpt characters</span></div><p class="ai-hint">${count>16000?'The backend selects relevant excerpts from every included source; narrow the selection for full-document coverage. ':''}Saved pages and card links are added at review. Estimate before review: ≈ ${Math.ceil(count/4).toLocaleString('en-US')} tokens (rough characters ÷ 4 heuristic, not a model tokenizer or billed usage). Actual usage comes only from provider responses. The backend deduplicates selected context and bounds history.</p>`;
+    if(issue){
+      const warning=document.createElement('p');warning.setAttribute('role','alert');
+      warning.textContent=issue;q('.ai-context-body').prepend(warning);
+    }
+    if(selectedText?.text&&included.some(s=>s.kind==='selection')){
+      const preview=document.createElement('details'),label=document.createElement('summary'),text=document.createElement('pre');
+      label.textContent='Preview selected text';text.style.whiteSpace='pre-wrap';text.style.overflowWrap='anywhere';
+      text.textContent=selectedText.text;
+      preview.append(label,text);q('.ai-context-body').prepend(preview);
+    }
     if(focusKey||focusSource)q(focusKey?`[data-ai-context="${focusKey}"]`:`[data-ai-source="${CSS.escape(focusSource)}"]`)?.focus();
   }
   function syncSource(){
@@ -209,7 +235,7 @@
   async function makeChat(){
     if(job){feedback('Stop generation before starting another conversation.');return;}
     const existing=chats.find(chat=>!chat.messages.length);if(existing){activeId=existing.id;return;}
-    const chat=await api.request('/api/assistant/chats',{method:'POST'});chats.unshift(chat);activeId=chat.id;
+    const generation=epoch,chat=await api.request('/api/assistant/chats',{method:'POST'});if(generation!==epoch)throw Error('Workspace locked.');chats.unshift(chat);activeId=chat.id;
   }
   function renderHistory(){
     q('.ai-history').hidden=!historyOpen;q('[data-ai-action="history"]').setAttribute('aria-expanded',String(historyOpen));
@@ -229,7 +255,7 @@
     if(!messages.length){thread.innerHTML=`<div class="ai-welcome"><span class="ai-mark">${svg('spark')}</span><p class="ai-eyebrow">A LITTLE SPACE TO THINK</p><h3>Your knowledge.<br>A clearer perspective.</h3><p>Ask a better question, explore a connection, or shape your next note. You choose the context.</p><div class="ai-suggestions">${['Summarize','Find Connections','Improve Writing','Generate Notes'].map(name=>`<button class="ai-suggestion" data-ai-suggestion="${name}">${svg(tasks[name].icon)}<span><strong>${name}</strong><small>${tasks[name].hint}</small></span></button>`).join('')}</div><p class="ai-welcome-note">Choose an action and exact context. Responses are generated by your selected model; review citations before use.</p></div>`;}
     else{
       const end=pageEnd??messages.length,start=Math.max(0,end-PAGE);
-      thread.innerHTML=`${messages.length>PAGE?`<div class="ai-thread-nav"><button data-ai-action="earlier" ${start===0?'disabled':''}>Earlier</button><span>Messages ${start+1}–${end} of ${messages.length}</span><button data-ai-action="latest" ${end===messages.length?'disabled':''}>Latest</button></div>`:''}${messages.slice(start,end).map(message=>`<article class="ai-message ai-message-${message.role}" data-ai-message="${message.id}"><header><span class="ai-avatar">${message.role==='user'?'You':svg('spark')}</span><strong>${message.role==='user'?'You':'BlackBoxBrain'}</strong>${message.role==='assistant'?'<span class="ai-demo-label">AI generated</span>':''}<time>${new Date(message.time).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'})}</time></header><div class="ai-message-text">${message.role==='user'?esc(message.text):message.status==='pending'&&!message.text?`<div class="ai-pending">${svg('spark')}Waiting for the selected model…</div>`:body(message)}</div>${message.role==='assistant'&&!!message.text&&message.status!=='pending'?`${sourcesHTML(message)}<div class="ai-response-tools"><button data-ai-copy="${message.id}">${svg('copy')}Copy response</button><button data-ai-insert="${message.id}">${svg('note')}Insert into Note</button>${message===messages.at(-1)?`<button data-ai-regenerate="${message.id}">${svg('undo')}Regenerate</button>`:''}</div>`:''}</article>`).join('')}`;
+      thread.innerHTML=`${messages.length>PAGE?`<div class="ai-thread-nav"><button data-ai-action="earlier" ${start===0?'disabled':''}>Earlier</button><span>Messages ${start+1}–${end} of ${messages.length}</span><button data-ai-action="latest" ${end===messages.length?'disabled':''}>Latest</button></div>`:''}${messages.slice(start,end).map(message=>`<article class="ai-message ai-message-${message.role}" data-ai-message="${message.id}"><header><span class="ai-avatar">${message.role==='user'?'You':svg('spark')}</span><strong>${message.role==='user'?'You':'BlackBoxBrain'}</strong>${message.role==='assistant'?'<span class="ai-demo-label">AI generated</span>':''}<time>${new Date(message.time).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'})}</time></header><div class="ai-message-text">${message.role==='user'?esc(message.text):message.status==='pending'&&!message.text?`<div class="ai-pending">${svg('spark')}Waiting for the selected model…</div>`:body(message)}</div>${message.role==='assistant'&&!!message.text&&message.status!=='pending'?`${sourcesHTML(message)}<div class="ai-response-tools"><button data-ai-copy="${message.id}">${svg('copy')}Copy response</button><button data-ai-insert="${message.id}">${svg('note')}Insert into Note</button><button data-ai-map="${message.id}">${svg('shapes')}Create sub-map</button>${message===messages.at(-1)?`<button data-ai-regenerate="${message.id}">${svg('undo')}Regenerate</button>`:''}</div>`:''}</article>`).join('')}`;
     }
     q('#ai-send').hidden=!!job;q('[data-ai-action="stop"]').hidden=!job;q('#ai-prompt').disabled=!!job;
     if(scroll)thread.scrollTop=thread.scrollHeight;
@@ -241,6 +267,8 @@
     catch{active.controller.abort();}
   }
   async function send(override){
+    const issue=selectionIssue();
+    if(issue){feedback(issue);q('.ai-context').open=true;return;}
     if(job||sending)return;const prompt=override||q('#ai-prompt').value.trim();if(!prompt){q('#ai-prompt').focus();return;}
     if(window.BBBModelSettings?.hasUnsavedChanges?.()){feedback('Save or cancel the API connection changes in Settings before using the Assistant.');return;}
     const generation=epoch,chat=currentChat(),sources=contextSnapshot(),retrieval=selected.has('All Saved Notes');
@@ -249,7 +277,7 @@
     if(!chosenModel&&modelConfigs.every(c=>c.protocol==='hermes')){feedback('Choose the Hermes agent explicitly in the model menu.');q('#ai-model-select').focus();return;}
     if(!sources.length&&!selected.has('No Context')){feedback('No source attached. Add a source or choose No Context to send only your message.');q('.ai-context').open=true;return;}
     if(sources.length>24&&!retrieval){feedback('Exclude sources until 24 or fewer are selected.');return;}
-    const context=sources.map(source=>({kind:source.kind,id:source.id,...(['pdf','selection'].includes(source.kind)?{text:source.text,title:source.title}:{})}));
+    const context=sources.map(source=>({kind:source.kind,id:source.id,...(source.kind==='selection'?{text:source.text}:source.kind==='pdf'?{text:source.text,title:source.title}:{})}));
     const effort=q('#ai-reasoning').value,body={prompt,task,context,mode,retrieval,configuration_id:chosenModel||null,...(!q('.ai-reasoning').hidden?{reasoning:effort===''?null:effort==='true'?true:effort==='false'?false:effort}:{})};
     let preview;
     if(!await prepareReview())return;
@@ -277,14 +305,82 @@
     }catch(error){if(generation!==epoch)return;if(job?.message)job.message.status=error.name==='AbortError'?'stopped':'error';feedback(error.name==='AbortError'?'Generation stopped.':error.message);}
     finally{if(generation===epoch){job=null;if(!panel.hidden)renderThread(true);}}
   }
+  async function fromSelection(id,text,action){
+    if(job||sending)throw Error('Wait for the current response or stop generation first.');
+    if(!BBBPlus.fitsSelection(text))throw Error('Select up to 6,000 characters for AI.');
+    const generation=epoch;
+    await open();
+    if(epoch!==generation||panel.hidden||state.active!==id||job||sending)return;
+    const chat=chats.find(c=>!c.messages.length);
+    if(chat?.draft&& !confirm('Replace the unsent draft in your empty conversation?'))return;
+    await makeChat();
+    if(epoch!==generation||state.active!==id||job||sending||!currentChat()||currentChat().messages.length)return;
+    selected=new Set(['Selected Text']);excluded.clear();pinned.clear();
+    selectedText={id,text,fixed:true};pageEnd=null;historyOpen=false;
+    task=Object.hasOwn(tasks,action)?action:'Ask AI';
+    q('#ai-task').value=task;
+    currentChat().draft=action==='Translate'?'Translate the selected text into English.':
+      action==='Generate idea map'?'Create an idea map from this selection. Return plain text only. First line: a short topic. Then 3 to 6 lines, each in the form Branch: concise detail. No bullets or blank lines.':
+      task==='Ask AI'?'':tasks[task].prompt;
+    renderThread();renderContext();
+    feedback('Selection only · '+Array.from(text).length+' characters. Review before sending.');
+    q('#ai-prompt').focus();
+  }
   async function open(){
     if(!q('#login-preview').hidden)return;
-    try{if(!loaded)await load();else await loadModels();historyOpen=false;panel.hidden=false;panel.classList.remove('ai-collapsed');workspace.classList.add('ai-assistant-open');rail.classList.add('active');rail.setAttribute('aria-expanded','true');syncSource();renderThread();q('#ai-prompt').focus();}
+    const generation=epoch;try{if(!loaded)await load();else await loadModels();if(generation!==epoch)return;historyOpen=false;panel.hidden=false;panel.classList.remove('ai-collapsed');workspace.classList.add('ai-assistant-open');rail.classList.add('active');rail.setAttribute('aria-expanded','true');syncSource();renderThread();q('#ai-prompt').focus();}
     catch(error){q('#status-right').textContent=error.message;}
   }
   function close(){panel.hidden=true;panel.classList.remove('ai-expanded','ai-collapsed');workspace.classList.remove('ai-assistant-open');rail.classList.remove('active');rail.setAttribute('aria-expanded','false');q('[data-ai-action="expand"]').setAttribute('aria-pressed','false');rail.focus();}
   function draftText(message){return message.text||'';}
   function messageById(id){return currentChat().messages.find(message=>message.id===id);}
+  function reviewMap(message,draft=null){
+    const mapId=draft?.id||uid();
+    let copy=draft?.copy,busy=false;
+
+    const {panel:show,el,button}=BBBPlus,d=show('Create sub-map');
+    el(d,'p','Review the draft. The first line is the topic. Each following line creates a connected card. Use a colon to separate a title from its details.');
+    const input=el(d,'textarea');
+    input.rows=9;input.style.width='100%';input.setAttribute('aria-label','Map outline');
+    input.value=draft?.text??message.text.split(/\r?\n/).map(line=>line.trim().replace(/^(?:[-*+] |#+ |\d+[.)] )/,'')).filter(Boolean).join('\n');
+    const status=el(d,'small');status.setAttribute('role','status');
+    const dismiss=d.querySelector('header button');
+    d.addEventListener('cancel',e=>{if(busy)e.preventDefault();});
+    const create=button(d,'Create sub-map',async b=>{
+      const lines=read();if(b.disabled)return;
+      const title=lines.shift();
+      const nodes=[{id:uid(),type:'card',title,body:'',color:'violet',x:30,y:40,w:220,h:112}],edges=[];
+      for(const [i,line] of lines.entries()){
+        const colon=line.indexOf(': '),id=uid();
+        nodes.push({id,type:'card',title:colon>0?line.slice(0,colon):line,body:colon>0?line.slice(colon+2):'',
+          color:i%2?'green':'blue',x:320,y:40+i*142,w:255,h:120});
+        edges.push({id:uid(),from:nodes[0].id,to:id});
+      }
+      busy=b.disabled=input.disabled=dismiss.disabled=true;
+      status.textContent='Saving sub-map…';
+      let protectedCopy=false;
+      try{
+        const next=await BBBPlus.protectMap(mapId,[title,...lines].join('\n'),copy);
+        if(next){copy=next;protectedCopy=true;}
+        if(!d.open)return;
+        await api.persist();
+        if(!d.open)return;
+        if(!await BBBMapWorkspace.saveDraftMap(mapId,title,nodes,edges))return;
+        copy?.remove();d.close();close();
+      }catch(error){
+        if(!d.open)return;
+        status.textContent=error.message+(protectedCopy?' · Encrypted draft kept in this tab.':' · Keep this preview open and retry.');
+        b.textContent='Retry save';
+      }finally{busy=b.disabled=input.disabled=dismiss.disabled=false;}
+    });
+    function read(){
+      const lines=input.value.split(/\r?\n/).map(line=>line.trim()).filter(Boolean);
+      create.disabled=lines.length<2||lines.length>13||lines.some(s=>s.length>240);
+      status.textContent=create.disabled?'Enter one topic and 1–12 branches, up to 240 characters each.':lines.length+' cards · New map under Idea Map';
+      return lines;
+    }
+    input.oninput=read;read();
+  }
   function showInsert(message){
     const eligible=notes.filter(n=>n.kind==='note');if(!eligible.length){feedback('Create a note before inserting a draft.');return;}
     pendingInsert=message;q('#ai-insert-note').innerHTML=eligible.map(n=>`<option value="${esc(n.id)}" ${state.active===n.id?'selected':''}>${esc(t(n.title))}</option>`).join('');q('#ai-insert-preview').textContent=draftText(message);insert.returnValue='cancel';insert.showModal();
@@ -308,8 +404,10 @@
   panel.addEventListener('input',event=>{if(event.target.id==='ai-prompt')(currentChat()&&(currentChat().draft=event.target.value));if(event.target.id==='ai-chat-search')renderHistory();});
   panel.addEventListener('change',event=>{
     const type=event.target.dataset.aiContext,key=event.target.dataset.aiSource;
+    if(type==='No Context')selectedText=null;
     if(type){if(type==='No Context'){selected=new Set(['No Context']);pinned.clear();excluded.clear();}else{selected.delete('No Context');event.target.checked?selected.add(type):selected.delete(type);if(!selected.size&&!pinned.size)selected.add('No Context');}renderContext();}
     if(key){event.target.checked?excluded.delete(key):excluded.add(key);renderContext();}
+    if(event.target.dataset.aiContext==='Selected Text'&&!event.target.checked)selectedText=null;
     if(event.target.id==='ai-task')task=event.target.value;
     if(event.target.id==='ai-model-select'){chosenModel=event.target.value;updateModel();if(modelConfigs.find(c=>c.id===chosenModel)?.protocol==='hermes')feedback('External agent selected. Its own tools and cloud connections may be active.');}
   });
@@ -333,6 +431,8 @@
     if(action==='settings'){q('[data-ui="settings"]').click();q('[data-settings-tab="integrations"]').click();}
     const getId=name=>event.target.closest('['+name+']')?.getAttribute(name);
     const copyId=getId('data-ai-copy'),insertId=getId('data-ai-insert'),regenerateId=getId('data-ai-regenerate');
+    const mapId=getId('data-ai-map');
+    if(mapId)reviewMap(messageById(mapId));
     if(copyId)void copy(messageById(copyId));if(insertId)showInsert(messageById(insertId));
     if(regenerateId&&!job){const index=currentChat().messages.findIndex(m=>m.id===regenerateId);const previous=currentChat().messages.slice(0,index).reverse().find(m=>m.role==='user');if(previous)void send(previous.text);}
     const citation=getId('data-ai-citation');if(citation){const [id]=citation.split(':');const details=q('#ai-sources-'+id);if(details){details.open=true;const row=details.querySelectorAll('.ai-source-card')[Number(citation.split(':')[1])];(row||details).scrollIntoView({block:'nearest'});row?.querySelector('button')?.focus();}}
@@ -348,9 +448,15 @@
   },{capture:true});
   document.addEventListener('selectionchange',()=>{
     const selection=getSelection(),editor=q('#note-editor');
-    if(selection?.rangeCount&&!selection.isCollapsed&&editor?.contains(selection.anchorNode)&&editor.contains(selection.focusNode)){
-      selectedText={id:state.active,text:selection.toString().slice(0,6000)};if(!panel.hidden&&selected.has('Selected Text'))renderContext();
+    if(selectedText?.fixed||!selection?.rangeCount||!editor?.contains(selection.anchorNode))return;
+    if(selection.isCollapsed||!editor.contains(selection.focusNode)){
+      if(document.activeElement!==editor)return;
+      selectedText=null;
+    }else{
+      const text=BBBPlus.selectionText(selection.getRangeAt(0));
+      selectedText=BBBPlus.fitsSelection(text)?{id:state.active,text}:{id:state.active,tooLong:true};
     }
+    if(!panel.hidden&&selected.has('Selected Text'))renderContext();
   });
   const grip=q('.ai-grip');
   function setWidth(value){width=Math.round(Math.max(340,Math.min(720,innerWidth*.65,value)));panel.style.setProperty('--ai-width',width+'px');grip.setAttribute('aria-valuenow',String(width));}
@@ -361,7 +467,7 @@
   document.addEventListener('input',event=>{if(event.target.id==='module-markdown')queueMicrotask(syncSource);});
   document.addEventListener('click',event=>{if(event.target.closest('[data-ui="lock"]')){if(job)stop();close();}});
   // Display historical verification; only a real response verifies inference.
-  window.BBBAssistant={open,refreshModels(){if(loaded&&!panel.hidden)return loadModels();return Promise.resolve();},clear(){epoch++;sending=false;picker.close();clearSearch();pinned.clear();excluded.clear();selected=new Set(['Current Note']);chosenModel='';q('.ai-context').open=false;q('.ai-context-body').replaceChildren();q('#ai-context-summary').textContent='';q('#ai-model-select').replaceChildren();q('#ai-chat-search').value='';q('#ai-insert-note').replaceChildren();q('#ai-model-name').textContent='';q('.ai-connection').textContent='';q('.ai-connection').title='';feedback('');if(review.open)review.close('cancel');job?.controller.abort();job=null;chats.length=0;loaded=false;activeId='';selectedText=null;pdf=null;modelConfigs=[];modelStatus={};lastActive=null;panel.hidden=true;insert.close();q('#ai-thread').replaceChildren();q('.ai-history-list').replaceChildren();q('#ai-prompt').value='';q('#ai-insert-preview').textContent='';pendingInsert=null;workspace.classList.remove('ai-assistant-open');rail.classList.remove('active');},setModelMetadata(info={}){
+  window.BBBAssistant={reviewMap,open,fromSelection,refreshModels(){if(loaded&&!panel.hidden)return loadModels();return Promise.resolve();},clear(){epoch++;sending=false;picker.close();clearSearch();pinned.clear();excluded.clear();selected=new Set(['Current Note']);chosenModel='';q('.ai-context').open=false;q('.ai-context-body').replaceChildren();q('#ai-context-summary').textContent='';q('#ai-model-select').replaceChildren();q('#ai-chat-search').value='';q('#ai-insert-note').replaceChildren();q('#ai-model-name').textContent='';q('.ai-connection').textContent='';q('.ai-connection').title='';feedback('');if(review.open)review.close('cancel');job?.controller.abort();job=null;chats.length=0;loaded=false;activeId='';selectedText=null;pdf=null;modelConfigs=[];modelStatus={};lastActive=null;panel.hidden=true;insert.close();q('#ai-thread').replaceChildren();q('.ai-history-list').replaceChildren();q('#ai-prompt').value='';q('#ai-insert-preview').textContent='';pendingInsert=null;workspace.classList.remove('ai-assistant-open');rail.classList.remove('active');},setModelMetadata(info={}){
     q('#ai-model-name').textContent=info.provider&&info.model?String(info.provider)+' · '+String(info.model):'Provider — · Model —';
     const verification=info.verification||{};
     q('.ai-connection').textContent=verification.status==='Error'?'Latest connection test failed · see Model settings':verification.inference_verified_at?'Response verified · historical check':verification.credentials_verified_at?'Metadata verified · response untested':'Not connected · inference unverified';

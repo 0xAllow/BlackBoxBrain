@@ -171,7 +171,7 @@
   dialog.append(heading,notice,folder,summary,paths,importButton,exportButton,cleanup,button('Manage recovery drafts',()=>BBBPlus.manage()),close);
   document.body.append(dialog);
   const entry=button('Markdown Library',()=>dialog.showModal());
-  entry.className='tree-row';
+  entry.className='tree-row';entry.id='library-open';
   sidebar.before(entry);
   window.addEventListener('bbb-workspace-locked',()=>{
     epoch++;reset();pending(false);if(dialog.open)dialog.close();

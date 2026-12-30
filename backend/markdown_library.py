@@ -19,13 +19,16 @@ ASSET_EXT = {'.png','.jpg','.jpeg','.gif','.webp','.bmp','.tif','.tiff','.pdf','
              '.mp3','.wav','.ogg','.mp4','.webm','.docx','.xlsx','.pptx','.odt','.ods','.zip'}
 BLOCKED_NAMES = re.compile(r'^(CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])$', re.I)
 ASCII_ID = re.compile(r'[a-z0-9]{24}')
-LINK = re.compile(r'!?\[\[([^\]\n]{1,500})\]\]|!?\[([^\]\n]{0,500})\]\(([^)\n]{1,500})\)')
+LINK = re.compile(r'!?\[\[([^\]\n]{1,500})\]\]|!?\[([^\]\n]{0,500})\]\(((?:[^()\n]|\((?:[^()\n]|\([^()\n]*\))*\)){1,500})\)')
 
 def fail(message, status=400):
     raise ServiceError(message, status)
 
-def filename(path):
-    if not isinstance(path, str) or not path or len(path) > 230:
+def filename(path, *, stored=False):
+    # The virtual library root is not part of the selected relative file path.
+    if not isinstance(path, str) or not path or len(path) > (461 if stored else 230):
+        fail('Invalid Markdown library path.')
+    if stored and any(len(part)>230 for part in path.split('/',1)):
         fail('Invalid Markdown library path.')
     for part in path.split('/'):
         if (not part or part.startswith('.') or part.endswith((' ', '.')) or
@@ -53,7 +56,7 @@ def validate_assets(assets):
     for asset in assets:
         if not isinstance(asset, dict) or set(asset) != {'id','path','data'}:
             fail('Invalid Markdown library attachment.')
-        path = filename(asset['path'])
+        path = filename(asset['path'],stored=True)
         if (posixpath.splitext(path)[1].lower() not in ASSET_EXT or
             path.casefold() in seen or not isinstance(asset['id'], str) or
             not ASCII_ID.fullmatch(asset['id']) or asset['id'] in ids):
@@ -68,7 +71,7 @@ def validate_note(note):
     meta = note.get('markdown')
     if not isinstance(meta, dict) or set(meta) != {'path','original','digest','title','folder'}:
         fail('Invalid Markdown note metadata.')
-    if (not filename(meta['path']).lower().endswith('.md') or
+    if (not filename(meta['path'],stored=True).lower().endswith('.md') or
         not isinstance(meta['original'], str) or len(meta['original'].encode('utf-8')) > MAX_TEXT or
         not isinstance(meta['digest'], str) or not re.fullmatch(r'[0-9a-f]{64}', meta['digest']) or
         not all(isinstance(meta[k], str) and len(meta[k]) <= 1000 for k in ('title','folder'))):
@@ -96,6 +99,17 @@ def link_id(target, source, paths, wiki):
             return matches[0]
     return None
 
+def external_url(value):
+    if re.search(r'[\s\\\x00-\x1f\x7f]',value):
+        return False
+    try:
+        uri=urlsplit(value)
+        return (uri.scheme in ('http','https') and bool(uri.hostname) and
+                uri.username is None and uri.port != 0)
+    except ValueError:
+        return False
+
+
 class RichNoteHTML(SafeHTML):
     """Use the export allowlist, resolving only relative links to library entries."""
     def __init__(self,source,paths):
@@ -109,6 +123,7 @@ class RichNoteHTML(SafeHTML):
             if ident and ASCII_ID.fullmatch(ident):
                 self.out.append(f'<a href="#" data-bbb-md-link="{ident}">')
                 return
+            attributes=[(k,v) for k,v in attributes if k!='href' or (v and external_url(v))]
         super().handle_starttag(tag,attributes)
 
 
@@ -119,7 +134,7 @@ def render(raw, source, paths):
         parser.feed(raw[rich.end():])
         parser.close()
         return ''.join(parser.out)
-    def inline(line):
+    def text_links(line):
         fragments = []
         prev = 0
         for match in LINK.finditer(line):
@@ -129,33 +144,59 @@ def render(raw, source, paths):
             ident = link_id(wiki.split('|',1)[0] if wiki else dest, source, paths, bool(wiki))
             if ident:
                 fragments.append(f'<a href="#" data-bbb-md-link="{ident}">{escape(label,quote=False)}</a>')
+            elif dest and not match[0].startswith('!') and external_url(dest):
+                fragments.append(f'<a href="{escape(dest)}" rel="noopener noreferrer">{escape(label,quote=False)}</a>')
             else:
                 fragments.append(escape(match[0],quote=False))
             prev = match.end()
         fragments.append(escape(line[prev:], quote=False))
         return ''.join(fragments)
+
+    def inline(line):
+        # Older exports embedded images directly in plain Markdown.
+        parts = re.split(r'(<img\s+[^<>]*>)',line,flags=re.I)
+        for i,part in enumerate(parts):
+            if i%2:
+                image=SafeHTML()
+                image.feed(part)
+                image.close()
+                parts[i]=''.join(image.out) or escape(part,quote=False)
+            else:
+                parts[i]=text_links(part)
+        return ''.join(parts)
+
     output = []
     code = None
-    for line in raw.splitlines():
-        # Keep the original text; the preview need not implement every Markdown extension.
-        if line.startswith(('~~~','\x60\x60\x60')):
-            if code is None:
-                code = []
-            else:
-                output.append('<pre><code>'+escape('\n'.join(code),quote=False)+'</code></pre>')
-                code = None
-            continue
+    lines=raw.splitlines()
+    # A generated heading duplicates the filename already used as the note title.
+    if (len(lines)>1 and not lines[1] and lines[0].startswith('# ') and
+            clean_part(lines[0][2:],'Note')==posixpath.basename(source)[:-3]):
+        lines=lines[2:]
+    for line in lines:
         if code is not None:
-            code.append(line)
+            marker=line.lstrip(' ')
+            if len(line)-len(marker)<=3 and marker.startswith(fence) and not marker.rstrip(' \t').strip(fence[0]):
+                output.append('<pre'+language+'><code>'+escape('\n'.join(code),quote=False)+'</code></pre>')
+                code = None
+            else:
+                code.append(line)
             continue
-        heading = re.match(r'^(#{1,4})\s+(.+)$', line)
+        opening=re.fullmatch(r' {0,3}(`{3,}|~{3,})(.*)',line)
+        if opening:
+            fence,info=opening.groups()
+            lang=info.strip().lower()
+            language=f' data-language="{lang}"' if re.fullmatch(r'[a-z0-9+-]{1,30}',lang) else ''
+            code=[]
+            continue
+        heading = re.match(r'^(#{1,6})\s+(.+)$', line)
         if heading:
             tag = f'h{len(heading[1])}'
             output.append(f'<{tag}>{inline(heading[2])}</{tag}>')
-        else:
-            output.append('<p>'+inline(line)+'</p>' if line else '<p><br></p>')
+        elif line.strip():
+            # Paragraph elements already supply spacing; separators are not extra paragraphs.
+            output.append('<p>'+inline(line)+'</p>')
     if code is not None:
-        output.append('<pre><code>'+escape('\n'.join(code),quote=False)+'</code></pre>')
+        output.append('<pre'+language+'><code>'+escape('\n'.join(code),quote=False)+'</code></pre>')
     return ''.join(output) or '<p><br></p>'
 
 def ingest(payload, workspace):
@@ -169,14 +210,15 @@ def ingest(payload, workspace):
     occupied.update(a['path'].split('/')[0].casefold() for a in workspace.get('markdownAssets',[]))
     counter = 2
     while prefix.casefold() in occupied:
-        prefix = f'{root} ({counter})'
+        suffix = f' ({counter})'
+        prefix = root[:230-len(suffix)].rstrip(' .') + suffix
         counter += 1
     paths, parsed, total = {}, [], 0
     for file in payload['files']:
         if not isinstance(file,dict) or set(file) != {'path','data'}:
             fail('Invalid Markdown library file.')
         path = filename(file['path'])
-        filename(prefix+'/'+path)
+        filename(prefix+'/'+path,stored=True)
         key = path.casefold()
         if key in paths:
             fail('Two selected paths differ only in case.')

@@ -79,7 +79,7 @@ def export(note,format):
     html=sanitize(note.get('html',''));title=escape(note['title'])
     if format in {'txt','md'}:
         parser=Text(format=='md');parser.feed(html);text=''.join(parser.out).strip('\n')
-        if format=='md':text='# '+note['title']+'\n\n'+('<!-- BlackBoxBrain rich note -->\n'+html if re.search(r'<table\b|style="[^"]*(?:color|text-align|margin|line-height)',html) else text)
+        if format=='md':text='# '+note['title']+'\n\n'+('<!-- BlackBoxBrain rich note -->\n'+html if re.search(r'<(?:table|img)\b|style="[^"]*(?:color|text-align|margin|line-height)',html) else text)
         return text.encode(),'text/markdown' if format=='md' else 'text/plain'
     document='<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src &#39;none&#39;; img-src data:; style-src &#39;unsafe-inline&#39;"><title>'+title+'</title><style>body{font-family:sans-serif;line-height:1.6;max-width:850px;margin:32px auto;padding:20px}img{max-width:100%;height:auto}[data-bbb-color=default]{color:#222!important}[data-token=keyword]{color:#7651c8}[data-token=string]{color:#278356}[data-token=number]{color:#986722}[data-token=comment]{color:#777}pre{white-space:pre-wrap;background:#f2f2f2;padding:12px}table{border-collapse:collapse}td,th{border:1px solid #ccc;padding:6px}</style></head><body><h1>'+title+'</h1>'+html+'</body></html>'
     if format=='html':return document.encode(),'text/html'

@@ -104,6 +104,64 @@ class Local(unittest.TestCase):
         third=draft()
         self.assertEqual(set(third['previous']),{first['key'],second['key']})
 
+    def test_library_roundtrip_after_edits(self):
+        from backend.markdown_library import ingest, archive, render
+        from io import BytesIO
+        from zipfile import ZipFile
+        def cycle(body):
+            entry=dict(id='a',kind='note',title='Example',folder='Notes',html=body)
+            for _ in range(3):
+                with ZipFile(BytesIO(archive(dict(notes=[entry])))) as z:
+                    files=[dict(path=k,data=base64.b64encode(z.read(k)).decode()) for k in z.namelist()]
+                entry=ingest(dict(name='Saved',files=files),dict(folders=[]))[0][0]
+                self.assertEqual(entry['html'],body)
+                body+='<p>edit</p>'
+                entry['html']=body
+        cycle('<p>First</p><p>Second</p>')
+        cycle('<pre data-language="md"><code>start\n```\n~~~\n  end</code></pre>')
+        cycle('<p><a href="https://example.org/a_(b)?x=1&amp;y=2" rel="noopener noreferrer">Read</a></p>')
+        png='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
+        img='<img src="data:image/png;base64,'+png+'">'
+        cycle('<p>'+img+'</p>')
+        self.assertEqual(render('# Example\n\n'+img,'Example.md',{}),'<p>'+img+'</p>')
+        self.assertEqual(render('~~~~\n~~~\n```\n~~~~','a.md',{}),'<pre><code>~~~\n```</code></pre>')
+        self.assertEqual(render('## Intro\n\n# Content','a.md',{}),'<h2>Intro</h2><h1>Content</h1>')
+        html=render('[local](other.md) [bad](file:///tmp/x) [user](https://user@example.com) ![pic](https://example.org/x)','a.md',{'other.md':'a'*24})
+        self.assertIn('data-bbb-md-link=',html)
+        self.assertEqual(html.count('<a '),1)
+        self.assertNotIn('<img',html)
+
+    def test_markdown_budget_matches_utf8(self):
+        self.prepare()
+        data=workspace('Unicode')
+        # 16.5 MB as stored, over 30 MiB if escaped to ASCII.
+        data['notes'][0]['html']='漢'*5500000
+        self.request('workspace',dict(revision=1,data=data),method='PUT')
+        payload=dict(revision=2,name='Sample',files=[dict(path='plain.md',data='YQ==')])
+        self.assertEqual(len(self.request('markdown-library/import',payload).json()['notes']),1)
+
+    def test_library_virtual_root_and_long_paths(self):
+        from io import BytesIO
+        from zipfile import ZipFile
+        self.prepare()
+        parent='/'.join(['a'*65]*3)+'/'
+        names=[parent+'b'*27+'.md',parent+'c'*29+'.md',parent+'d'*28+'.txt']
+        self.assertEqual(list(map(len,names)),[228,230,230])
+        files=[dict(path=n,data=base64.b64encode(text.encode()).decode()) for n,text in zip(names,
+               ['[doc]('+names[1].split('/')[-1]+')','[asset]('+names[2].split('/')[-1]+')','data'])]
+        result=self.request('markdown-library/import',dict(revision=1,name='Export',files=files)).json()
+        self.assertEqual(len(result['assets']),1)
+        self.assertTrue(all('data-bbb-md-link' in n['html'] for n in result['notes']))
+        saved=self.request('workspace').json()
+        self.assertEqual(saved['data']['markdownAssets'],result['assets'])
+        raw=self.request('markdown-library/share',dict(ids=[n['id'] for n in result['notes']],all=False)).content
+        with ZipFile(BytesIO(raw)) as z:
+            self.assertEqual(len(z.namelist()),3)
+            self.assertTrue(all(len(p)<=230 for p in z.namelist()))
+        for path in ['../bad.md','x'*228+'.md']:
+            self.request('markdown-library/import',dict(revision=saved['revision'],name='Export',
+                         files=[dict(path=path,data='YQ==')]),400)
+
     def test_rich_library_and_portable_names(self):
         from backend.markdown_library import ingest, archive
         from io import BytesIO
